@@ -35,6 +35,10 @@ namespace StrayCat.Infrastructure.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
 
+                    b.Property<string>("Category")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
                     b.Property<string>("Content")
                         .IsRequired()
                         .HasColumnType("text");
@@ -44,6 +48,10 @@ namespace StrayCat.Infrastructure.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasDefaultValueSql("CURRENT_TIMESTAMP");
 
+                    b.Property<string>("Excerpt")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
                     b.Property<string>("FeaturedImageUrl")
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
@@ -51,12 +59,32 @@ namespace StrayCat.Infrastructure.Migrations
                     b.Property<bool>("IsPublished")
                         .HasColumnType("boolean");
 
+                    b.Property<int>("PublicationStatus")
+                        .HasColumnType("integer");
+
                     b.Property<DateTime?>("PublishedAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("PublisherName")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
 
                     b.Property<string>("Slug")
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
+
+                    b.Property<string>("SocialImageHash")
+                        .IsConcurrencyToken()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("SocialImageUrl")
+                        .HasMaxLength(2048)
+                        .HasColumnType("character varying(2048)");
+
+                    b.Property<string>("SourceInviteId")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
 
                     b.Property<string>("Title")
                         .IsRequired()
@@ -115,6 +143,55 @@ namespace StrayCat.Infrastructure.Migrations
                     b.HasIndex("BlogId");
 
                     b.ToTable("blog_images", (string)null);
+                });
+
+            modelBuilder.Entity("StrayCat.Domain.Entities.BlogWritingInvitation", b =>
+                {
+                    b.Property<string>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<DateTime>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("MaxSubmissions")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("OwnerUserId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("RevokedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("SubmissionCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
+                    b.Property<string>("TokenHash")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<int?>("TripId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OwnerUserId");
+
+                    b.HasIndex("TokenHash")
+                        .IsUnique();
+
+                    b.HasIndex("TripId");
+
+                    b.ToTable("blog_writing_invitations", (string)null);
                 });
 
             modelBuilder.Entity("StrayCat.Domain.Entities.Booking", b =>
@@ -500,6 +577,24 @@ namespace StrayCat.Infrastructure.Migrations
                     b.Navigation("Blog");
                 });
 
+            modelBuilder.Entity("StrayCat.Domain.Entities.BlogWritingInvitation", b =>
+                {
+                    b.HasOne("StrayCat.Domain.Entities.Organizer", "Owner")
+                        .WithMany("BlogWritingInvitations")
+                        .HasForeignKey("OwnerUserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("StrayCat.Domain.Entities.Trip", "Trip")
+                        .WithMany("BlogWritingInvitations")
+                        .HasForeignKey("TripId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("Owner");
+
+                    b.Navigation("Trip");
+                });
+
             modelBuilder.Entity("StrayCat.Domain.Entities.Booking", b =>
                 {
                     b.HasOne("StrayCat.Domain.Entities.Trip", "Trip")
@@ -573,11 +668,15 @@ namespace StrayCat.Infrastructure.Migrations
 
             modelBuilder.Entity("StrayCat.Domain.Entities.Organizer", b =>
                 {
+                    b.Navigation("BlogWritingInvitations");
+
                     b.Navigation("Trips");
                 });
 
             modelBuilder.Entity("StrayCat.Domain.Entities.Trip", b =>
                 {
+                    b.Navigation("BlogWritingInvitations");
+
                     b.Navigation("Blogs");
 
                     b.Navigation("Bookings");

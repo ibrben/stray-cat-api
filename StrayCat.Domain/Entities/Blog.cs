@@ -22,6 +22,9 @@ namespace StrayCat.Domain.Entities
         
         [StringLength(500)]
         public string? FeaturedImageUrl { get; set; }
+
+        public string? SocialImageUrl { get; set; }
+        public string? SocialImageHash { get; set; }
         
         [StringLength(200)]
         public string? Slug { get; set; }

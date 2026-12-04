@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using StrayCat.Application.Interfaces;
 using StrayCat.Application.DTOs;
 using StrayCat.Domain.Entities;
 using StrayCat.Infrastructure.Data;
@@ -7,6 +8,7 @@ namespace StrayCat.Application.Services
 {
     public interface IBlogImageService
     {
+        Task<BlogImageDto?> ConfirmUploadAsync(BlogConfirmUploadDto request, string cdnUrl);
         Task<IEnumerable<BlogImageDto>> GetBlogImagesAsync(int blogId);
         Task<BlogImageDto?> GetBlogImageByIdAsync(int id);
         Task<BlogImageDto> CreateBlogImageAsync(CreateBlogImageDto imageDto);
@@ -19,10 +21,12 @@ namespace StrayCat.Application.Services
     public class BlogImageService : IBlogImageService
     {
         private readonly StrayCatDbContext _context;
+        private readonly IStorageService _storage;
 
-        public BlogImageService(StrayCatDbContext context)
+        public BlogImageService(StrayCatDbContext context, IStorageService storage)
         {
             _context = context;
+            _storage = storage;
         }
 
         public async Task<IEnumerable<BlogImageDto>> GetBlogImagesAsync(int blogId)
@@ -85,23 +89,49 @@ namespace StrayCat.Application.Services
 
         public async Task<bool> UpdateFeaturedImageAsync(int blogId, string cdnUrl)
         {
+            var blog = await _context.Blogs.FindAsync(blogId);
+            if (blog == null) return false;
             try
             {
-                // Find the blog to update
-                var blog = await _context.Blogs.FindAsync(blogId);
-                if (blog == null)
-                    return false;
-
-                // Update the blog's featured image URL
                 blog.FeaturedImageUrl = cdnUrl;
                 blog.UpdatedAt = DateTime.UtcNow;
-
                 await _context.SaveChangesAsync();
                 return true;
             }
-            catch (Exception)
+            catch
             {
-                return false;
+                await _context.Entry(blog).ReloadAsync();
+                throw;
+            }
+        }
+
+        public async Task<BlogImageDto?> ConfirmUploadAsync(BlogConfirmUploadDto request, string cdnUrl)
+        {
+            if (!BlogUploadNames.IsValid(request.BlogId, request.FileName)) throw new ArgumentException("Invalid versioned upload filename for this blog.");
+            var blog = await _context.Blogs.FindAsync(request.BlogId);
+            if (blog is null) return null;
+            if (!await _storage.FileExistsAsync(request.FileName, "blog-images")) throw new BlogUploadNotFoundException();
+            var image = await _context.BlogImages.SingleOrDefaultAsync(i => i.BlogId == request.BlogId && i.ImageUrl == cdnUrl);
+            var added = image is null;
+            image ??= new BlogImage { BlogId = request.BlogId, ImageUrl = cdnUrl, DisplayOrder = request.DisplayOrder,
+                CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow };
+            if (added) _context.BlogImages.Add(image);
+            try
+            {
+                if (request.IsFeaturedImage && blog.FeaturedImageUrl != cdnUrl)
+                {
+                    blog.FeaturedImageUrl = cdnUrl;
+                    blog.UpdatedAt = DateTime.UtcNow;
+                }
+                // The publication hook renders/uploads OG before either change is committed.
+                await _context.SaveChangesAsync();
+                return MapToBlogImageDto(image);
+            }
+            catch
+            {
+                if (added) _context.Entry(image).State = EntityState.Detached;
+                await _context.Entry(blog).ReloadAsync();
+                throw;
             }
         }
 

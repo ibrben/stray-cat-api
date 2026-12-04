@@ -1,5 +1,7 @@
 # StrayCat API
 
+Stored blog OG images: [configuration, migration, backfill and tests](docs/blog-social-images.md).
+
 A .NET 10.0 Web API for managing trips, bookings, and user authentication with Google OAuth integration.
 
 ## Features
