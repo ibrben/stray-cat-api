@@ -85,9 +85,9 @@ namespace StrayCat.API.Controllers
         {
             try
             {
-                var fileName = $"{request.BlogId}-{request.FileName}";
+                var fileName = StrayCat.Application.Services.BlogUploadNames.Create(request.BlogId, request.FileName);
                 var presignedUrl = await _r2StorageService.GeneratePresignedUrlAsync(fileName, "blog-images/tmp");
-                var cdnUrl = $"{_configuration["CloudflareR2:CdnUrl"]}/blog-images/tmp/{fileName}";
+                var cdnUrl = $"{(_configuration["CloudflareR2:CdnUrl"] ?? _configuration["CloudflareR2:BaseUrl"])?.TrimEnd('/')}/blog-images/tmp/{fileName}";
                 
                 
                 return Ok(new PresignedUrlResponseDto

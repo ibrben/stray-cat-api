@@ -1,3 +1,4 @@
+using StrayCat.Application.SocialImages;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -77,6 +78,8 @@ builder.Services.AddScoped<IHighlightService, HighlightService>();
 
 // Register BlogService
 builder.Services.AddScoped<IBlogService, BlogService>();
+builder.Services.AddScoped<ISocialImageStore, R2SocialImageStore>();
+builder.Services.AddScoped<IBlogSocialImageGenerator, BlogSocialImages>();
 
 // Register BlogWritingInvitationService
 builder.Services.AddScoped<IBlogWritingInvitationService, BlogWritingInvitationService>();
@@ -131,6 +134,27 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     });
 
 var app = builder.Build();
+if (args.Contains("--backfill-blog-social-images"))
+{
+    await using var scope = app.Services.CreateAsyncScope();
+    var db = scope.ServiceProvider.GetRequiredService<StrayCatDbContext>();
+    var generator = scope.ServiceProvider.GetRequiredService<IBlogSocialImageGenerator>();
+    var last = 0;
+    while (true)
+    {
+        var batch = await db.Blogs.Where(b => b.IsPublished && b.Id > last).OrderBy(b => b.Id).Take(50).ToListAsync();
+        if (batch.Count == 0) break;
+        foreach (var blog in batch)
+        {
+            await generator.GenerateAsync(blog, CancellationToken.None);
+            await db.SaveChangesAsync();
+            last = blog.Id;
+            Console.WriteLine($"Social image checked for blog {last}");
+        }
+        db.ChangeTracker.Clear();
+    }
+    return;
+}
 
 // Configure the HTTP request pipeline.
 if (app.Environment.IsDevelopment())
@@ -144,6 +168,15 @@ if (app.Environment.IsDevelopment())
     });
 }
 
+app.Use(async (context, next) =>
+{
+    try { await next(); }
+    catch (SocialImageException ex)
+    {
+        context.Response.StatusCode = 503;
+        await context.Response.WriteAsJsonAsync(new ProblemDetails { Status = 503, Title = "social_image_generation_failed", Detail = ex.Message });
+    }
+});
 app.UseHttpsRedirection();
 
 // Use Request Logging Middleware

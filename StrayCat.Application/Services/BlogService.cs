@@ -154,6 +154,7 @@ namespace StrayCat.Application.Services
                 Content = blog.Content,
                 Author = blog.Author,
                 FeaturedImageUrl = blog.FeaturedImageUrl,
+                SocialImageUrl = blog.SocialImageUrl,
                 Slug = blog.Slug,
                 IsPublished = blog.IsPublished,
                 PublishedAt = blog.PublishedAt,
