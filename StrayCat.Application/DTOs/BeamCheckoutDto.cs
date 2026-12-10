@@ -47,7 +47,7 @@ public class OrderDto
     public string Currency { get; set; }
     public string Description { get; set; }
     public string InternalNote { get; set; }
-    public decimal NetAmount { get; set; }
+    public long NetAmount { get; set; }
     public List<OrderItemDto> OrderItems { get; set; }
     public string ReferenceId { get; set; }
 }
@@ -57,7 +57,7 @@ public class OrderItemDto
     public string Description { get; set; }
     public string ImageUrl { get; set; }
     public string ItemName { get; set; }
-    public decimal Price { get; set; }
+    public long Price { get; set; }
     public string ProductId { get; set; }
     public int Quantity { get; set; }
     public string Sku { get; set; }

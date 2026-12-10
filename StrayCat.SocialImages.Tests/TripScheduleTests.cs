@@ -193,6 +193,48 @@ public class TripScheduleTests
         Assert.True(trip.RequiresDateSelection);
     }
 
+    [Fact]
+    public async Task Payment_confirmation_requires_verification_and_is_idempotent()
+    {
+        await using var f = await Fixture.Create();
+        var trip = await f.Trips.CreateTripAsync(f.Choose(), f.Owner);
+        var booking = (await f.Book(trip.TripId, trip.AvailableDates![0].TripDateId)).Booking;
+        Assert.False(await f.Bookings.ConfirmPaymentAsync("link_123", booking.Id, booking.ReferenceCode));
+        Assert.Equal(BookingStatus.WaitingForPayment, (await f.Bookings.GetBookingByIdAsync(booking.Id))!.Status);
+        f.Payment.Verified = true;
+        Assert.True(await f.Bookings.ConfirmPaymentAsync("link_123", booking.Id, booking.ReferenceCode));
+        Assert.True(await f.Bookings.ConfirmPaymentAsync("link_123", booking.Id, booking.ReferenceCode));
+        Assert.False(await f.Bookings.ConfirmPaymentAsync("different", booking.Id, booking.ReferenceCode));
+        Assert.Equal(2, f.Payment.Verifications);
+        f.Db.ChangeTracker.Clear();
+        Assert.Equal(BookingStatus.Confirmed, (await f.Bookings.GetBookingByIdAsync(booking.Id))!.Status);
+    }
+
+    [Fact]
+    public async Task Browser_cannot_choose_checkout_amount_or_manually_confirm_booking()
+    {
+        await using var f = await Fixture.Create();
+        var trip = await f.Trips.CreateTripAsync(f.Choose(), f.Owner);
+        await Assert.ThrowsAsync<ArgumentException>(() => f.Bookings.CreateBookingAsync(new() {
+            TripId = trip.TripId, TripDateId = trip.AvailableDates![0].TripDateId, GuestCount = 1,
+            TotalPrice = 1, CustomerName = "Guest", CustomerEmail = "guest@example.test" }));
+        Assert.Equal(0, f.Payment.Calls);
+        var booking = (await f.Book(trip.TripId, trip.AvailableDates![0].TripDateId)).Booking;
+        booking.Status = BookingStatus.Confirmed;
+        await Assert.ThrowsAsync<ArgumentException>(() => f.Bookings.UpdateBookingAsync(booking.Id, booking));
+    }
+
+    [Fact]
+    public async Task Checkout_uses_exact_catalog_amount_despite_browser_floating_point_noise()
+    {
+        await using var f = await Fixture.Create();
+        var trip = await f.Trips.CreateTripAsync(f.Choose(), f.Owner);
+        var result = await f.Bookings.CreateBookingAsync(new() {
+            TripId = trip.TripId, TripDateId = trip.AvailableDates![0].TripDateId, GuestCount = 2,
+            TotalPrice = 200.00000000000001m, CustomerName = "Guest", CustomerEmail = "guest@example.test" });
+        Assert.Equal(200, result.Booking.GrandTotal);
+    }
+
     private static DateTime Future(int days) => DateTime.UtcNow.Date.AddDays(days).AddHours(10);
     private sealed class Fixture : IAsyncDisposable
     {
@@ -223,7 +265,9 @@ public class TripScheduleTests
     }
     private sealed class Payment : IPaymentService
     {
-        public int Calls;
+        public int Calls, Verifications;
+        public bool Verified;
+        public Task<bool> VerifyPaymentAsync(string id, string reference, decimal amount, string url) { Verifications++; Assert.Equal(100, amount); return Task.FromResult(Verified); }
         public Task<string> CreatePaymentUrl(string name, int id, string reference, decimal amount, decimal unitPrice, int quantity, string image)
         { Calls++; return Task.FromResult("https://payment.example.test/checkout"); }
         public Task<string> CreatePaymentIntentAsync(decimal amount, string currency = "thb") => throw new NotSupportedException();

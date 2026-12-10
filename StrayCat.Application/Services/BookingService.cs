@@ -37,7 +37,7 @@ public class BookingService : IBookingService
 
         public async Task<BookingDto?> GetBookingByIdAsync(int id)
         {
-            var booking = await _context.Bookings
+            var booking = await _context.Bookings.AsNoTracking()
                 .Include(b => b.Trip).ThenInclude(t => t.TripDates)
                 .FirstOrDefaultAsync(b => b.Id == id);
 
@@ -46,7 +46,7 @@ public class BookingService : IBookingService
 
         public async Task<BookingDto?> GetBookingByReferenceCodeAsync(string referenceCode)
         {
-            var booking = await _context.Bookings
+            var booking = await _context.Bookings.AsNoTracking()
                 .Include(b => b.Trip).ThenInclude(t => t.TripDates)
                 .FirstOrDefaultAsync(b => b.ReferenceCode == referenceCode);
 
@@ -66,6 +66,11 @@ public class BookingService : IBookingService
             var date = SelectDate(trip, createBookingDto.TripDateId);
             EnsureCapacity(trip, date, createBookingDto.GuestCount);
 
+            // Checkout charges are calculated from the catalog, never the browser's total.
+            var payable = trip.Price * createBookingDto.GuestCount;
+            if (payable <= 0 || createBookingDto.ServiceFee != 0 || decimal.Round(createBookingDto.TotalPrice, 2, MidpointRounding.AwayFromZero) != payable)
+                throw new ArgumentException("The price changed. Refresh the experience before paying.");
+
             // Generate unique reference code
             string referenceCode;
             do
@@ -74,7 +79,7 @@ public class BookingService : IBookingService
             } while (await _context.Bookings.AnyAsync(b => b.ReferenceCode == referenceCode));
 
             // Create payment intent
-            var paymentUrl = await _paymentService.CreatePaymentUrl(trip.Title, trip.Id, referenceCode, createBookingDto.TotalPrice, trip.Price, createBookingDto.GuestCount, trip.ImageUrl);
+            var paymentUrl = await _paymentService.CreatePaymentUrl(trip.Title, trip.Id, referenceCode, payable, trip.Price, createBookingDto.GuestCount, trip.ImageUrl);
 
             var booking = new Booking
             {
@@ -88,9 +93,9 @@ public class BookingService : IBookingService
                 CustomerEmail = createBookingDto.CustomerEmail,
                 GuestCount = createBookingDto.GuestCount,
                 Notes = createBookingDto.Notes,
-                TotalPrice = createBookingDto.TotalPrice - createBookingDto.ServiceFee,
-                ServiceFee = createBookingDto.ServiceFee,
-                GrandTotal = createBookingDto.TotalPrice,
+                TotalPrice = payable,
+                ServiceFee = 0,
+                GrandTotal = payable,
                 Status = BookingStatus.WaitingForPayment,
                 CreatedAt = DateTime.UtcNow,
                 UpdatedAt = DateTime.UtcNow,
@@ -123,6 +128,10 @@ public class BookingService : IBookingService
             if (bookingDto.GuestCount <= 0) throw new ArgumentException("Guest count must be at least 1.");
             if (bookingDto.TripDateId.HasValue && bookingDto.TripDateId != existingBooking.TripDateId)
                 throw new ArgumentException("Booking dates cannot be changed through this endpoint.");
+            if ((bookingDto.Status != existingBooking.Status && bookingDto.Status != BookingStatus.Cancelled) ||
+                bookingDto.GuestCount != existingBooking.GuestCount || bookingDto.TotalPrice != existingBooking.TotalPrice ||
+                bookingDto.ServiceFee != existingBooking.ServiceFee)
+                throw new ArgumentException("Payment status and checkout totals cannot be changed through booking edits.");
             if (bookingDto.Status != BookingStatus.Cancelled)
                 EnsureCapacity(existingBooking.Trip, existingBooking.TripDate, bookingDto.GuestCount, id);
 
@@ -155,60 +164,30 @@ public class BookingService : IBookingService
 
         public async Task<bool> ConfirmPaymentAsync(string confirmationId, int bookingId, string referenceCode)
         {
-            try
+            var booking = await _context.Bookings.AsNoTracking()
+                .SingleOrDefaultAsync(b => b.Id == bookingId && b.ReferenceCode == referenceCode);
+            if (booking == null) return false;
+            // Duplicate webhook deliveries and browser reconciliation are harmless.
+            if (booking.Status == BookingStatus.Confirmed) return booking.PaymentConfirmationId == confirmationId;
+            if (booking.Status != BookingStatus.WaitingForPayment || string.IsNullOrWhiteSpace(booking.PaymentIntentClientSecret)) return false;
+            if (!await _paymentService.VerifyPaymentAsync(confirmationId, referenceCode, booking.GrandTotal, booking.PaymentIntentClientSecret)) return false;
+
+            var changed = await _context.Bookings.Where(b => b.Id == bookingId && b.Status == BookingStatus.WaitingForPayment)
+                .ExecuteUpdateAsync(update => update
+                    .SetProperty(b => b.Status, BookingStatus.Confirmed)
+                    .SetProperty(b => b.PaymentConfirmationId, confirmationId)
+                    .SetProperty(b => b.UpdatedAt, DateTime.UtcNow));
+            if (changed == 0)
+                return await _context.Bookings.AnyAsync(b => b.Id == bookingId && b.Status == BookingStatus.Confirmed && b.PaymentConfirmationId == confirmationId);
+
+            // A notification failure must not turn a settled payment into a failed confirmation.
+            var groupId = _configuration["LineMessaging:ToGroupId"];
+            if (!string.IsNullOrWhiteSpace(groupId))
             {
-                var booking = await _context.Bookings
-                .Include(b => b.Trip).ThenInclude(t => t.TripDates)
-                    .FirstOrDefaultAsync(b => b.Id == bookingId && b.ReferenceCode == referenceCode);
-
-                if (booking == null)
-                {
-                    Console.WriteLine($"Booking not found with ID: {bookingId} and reference code: {referenceCode}");
-                    return false;
-                }
-
-                // Check if booking status is "Waiting for Payment"
-                if (booking.Status != BookingStatus.WaitingForPayment)
-                {
-                    Console.WriteLine($"Booking status is not waiting for payment. Current status: {booking.Status}");
-                    return false;
-                }
-
-                // Check if paymentIntentClientSecret exists
-                if (string.IsNullOrEmpty(booking.PaymentIntentClientSecret))
-                {
-                    Console.WriteLine($"Payment intent client secret is missing for booking ID: {bookingId}");
-                    return false;
-                }
-
-                // Verify payment with Stripe first
-                var paymentConfirmed = await _paymentService.ConfirmPaymentAsync(confirmationId, bookingId, referenceCode);
-                if (!paymentConfirmed)
-                {
-                    Console.WriteLine($"Payment verification failed for confirmation ID: {confirmationId}");
-                    return false;
-                }
-
-                // Update booking status and store confirmation ID
-                booking.Status = BookingStatus.Confirmed;
-                booking.PaymentConfirmationId = confirmationId;
-                booking.UpdatedAt = DateTime.UtcNow;
-
-                await _context.SaveChangesAsync();
-
-                // Send LINE notification
-                var msg = $"{booking.GuestCount} guest booking made on Trip/Workshop ID: {booking.Trip.Title}";
-                var groupId = _configuration["LineMessaging:ToGroupId"];
-                await _lineMessagingService.SendMessageAsync(groupId, msg);
-                
-                Console.WriteLine($"Payment confirmed successfully for booking ID: {bookingId}");
-                return true;
+                try { await _lineMessagingService.SendMessageAsync(groupId, $"{booking.GuestCount} guests booked trip {booking.TripId}. Reference: {referenceCode}"); }
+                catch { Console.WriteLine($"Payment confirmed; booking notification failed for {bookingId}."); }
             }
-            catch (Exception ex)
-            {
-                Console.WriteLine($"Error confirming payment: {ex.Message}");
-                return false;
-            }
+            return true;
         }
 
         public async Task<IEnumerable<BookingDto>> GetBookingsByTripIdAsync(int tripId)
