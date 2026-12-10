@@ -9,6 +9,10 @@ namespace StrayCat.Domain.Entities
         public int Id { get; set; }
         
         public int TripId { get; set; }
+        public int? TripDateId { get; set; }
+        public TripDate? TripDate { get; set; }
+        public DateTime? SelectedStartDate { get; set; }
+        public DateTime? SelectedEndDate { get; set; }
         
         [Required]
         [StringLength(7)]

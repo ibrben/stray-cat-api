@@ -251,6 +251,12 @@ namespace StrayCat.Infrastructure.Migrations
                         .HasColumnType("character(7)")
                         .IsFixedLength();
 
+                    b.Property<DateTime?>("SelectedEndDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("SelectedStartDate")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<decimal>("ServiceFee")
                         .HasColumnType("numeric");
 
@@ -261,6 +267,9 @@ namespace StrayCat.Infrastructure.Migrations
 
                     b.Property<decimal>("TotalPrice")
                         .HasColumnType("numeric");
+
+                    b.Property<int?>("TripDateId")
+                        .HasColumnType("integer");
 
                     b.Property<int>("TripId")
                         .HasColumnType("integer");
@@ -274,6 +283,8 @@ namespace StrayCat.Infrastructure.Migrations
 
                     b.HasIndex("ReferenceCode")
                         .IsUnique();
+
+                    b.HasIndex("TripDateId");
 
                     b.HasIndex("TripId");
 
@@ -429,6 +440,11 @@ namespace StrayCat.Infrastructure.Migrations
 
                     b.Property<int>("Price")
                         .HasColumnType("integer");
+
+                    b.Property<int>("ScheduleMode")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
 
                     b.Property<string>("Title")
                         .IsRequired()
@@ -597,6 +613,11 @@ namespace StrayCat.Infrastructure.Migrations
 
             modelBuilder.Entity("StrayCat.Domain.Entities.Booking", b =>
                 {
+                    b.HasOne("StrayCat.Domain.Entities.TripDate", "TripDate")
+                        .WithMany()
+                        .HasForeignKey("TripDateId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("StrayCat.Domain.Entities.Trip", "Trip")
                         .WithMany("Bookings")
                         .HasForeignKey("TripId")
@@ -604,6 +625,8 @@ namespace StrayCat.Infrastructure.Migrations
                         .IsRequired();
 
                     b.Navigation("Trip");
+
+                    b.Navigation("TripDate");
                 });
 
             modelBuilder.Entity("StrayCat.Domain.Entities.Highlight", b =>

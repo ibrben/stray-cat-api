@@ -16,6 +16,7 @@ namespace StrayCat.Domain.Entities
         public string Currency { get; set; } = string.Empty;
         public int MaxGuests { get; set; }
         public TripType Type { get; set; } = TripType.Trip;
+        public TripScheduleMode ScheduleMode { get; set; } = TripScheduleMode.FixedDate;
         public string ImageUrl { get; set; } = string.Empty;
         public bool IsActive { get; set; }
         public bool IsPublished { get; set; }

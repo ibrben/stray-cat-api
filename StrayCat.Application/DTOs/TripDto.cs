@@ -26,6 +26,17 @@ namespace StrayCat.Application.DTOs
         
         [JsonPropertyName("type")]
         public TripType Type { get; set; } = TripType.Trip;
+
+        [JsonPropertyName("scheduleMode")]
+        [JsonConverter(typeof(JsonStringEnumConverter<TripScheduleMode>))]
+        public TripScheduleMode? ScheduleMode { get; set; }
+
+        [JsonPropertyName("requiresDateSelection")]
+        public bool RequiresDateSelection => ScheduleMode == TripScheduleMode.ChooseDate;
+
+        // Null on input means preserve dates on update; an explicit list replaces the schedule.
+        [JsonPropertyName("availableDates")]
+        public List<TripDateDto>? AvailableDates { get; set; }
         
         [JsonPropertyName("category")]
         public TripCategory Category { get; set; }
@@ -45,7 +56,7 @@ namespace StrayCat.Application.DTOs
         [JsonPropertyName("bookedGuest")]
         public int BookedGuest { get; set; }
         [JsonPropertyName("location")]
-        public string Location { get; set; }
+        public string Location { get; set; } = string.Empty;
         [JsonPropertyName("currency")]
         public string Currency { get; set; } = "THB";
         
@@ -54,6 +65,24 @@ namespace StrayCat.Application.DTOs
         
         [JsonPropertyName("isPublished")]
         public bool IsPublished { get; set; } = true;
+    }
+
+    public class TripDateDto
+    {
+        [JsonPropertyName("tripDateId")]
+        public int? TripDateId { get; set; }
+        [JsonPropertyName("startDate")]
+        public DateTime StartDate { get; set; }
+        [JsonPropertyName("endDate")]
+        public DateTime EndDate { get; set; }
+        [JsonPropertyName("isActive")]
+        public bool IsActive { get; set; } = true;
+        [JsonPropertyName("bookedGuests")]
+        public int BookedGuests { get; set; }
+        [JsonPropertyName("remainingGuests")]
+        public int RemainingGuests { get; set; }
+        [JsonPropertyName("isBookable")]
+        public bool IsBookable { get; set; }
     }
 
     public class OrganizerDto

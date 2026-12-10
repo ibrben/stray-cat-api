@@ -4,6 +4,9 @@ namespace StrayCat.Application.DTOs
     {
         public int Id { get; set; }
         public int TripId { get; set; }
+        public int? TripDateId { get; set; }
+        public DateTime? SelectedStartDate { get; set; }
+        public DateTime? SelectedEndDate { get; set; }
         public string ReferenceCode { get; set; } = string.Empty;
         public string CustomerName { get; set; } = string.Empty;
         public string CustomerPhoneNo { get; set; } = string.Empty;
@@ -26,6 +29,7 @@ namespace StrayCat.Application.DTOs
     public class CreateBookingDto
     {
         public int TripId { get; set; }
+        public int? TripDateId { get; set; }
         public string CustomerName { get; set; } = string.Empty;
         public string CustomerPhoneNo { get; set; } = string.Empty;
         public string CustomerEmail { get; set; } = string.Empty;
@@ -46,6 +50,7 @@ namespace StrayCat.Application.DTOs
     public class TripSummaryDto
     {
         public int TripId { get; set; }
+        public int? TripDateId { get; set; }
         public string Title { get; set; } = string.Empty;
         public string ImageUrl { get; set; } = string.Empty;
         public DateTime? StartDate { get; set; }

@@ -47,8 +47,12 @@ namespace StrayCat.API.Controllers
 
             var userId = int.Parse(userIdClaim.Value);
             
-            var createdTrip = await _tripService.CreateTripAsync(trip, userId);
-            return CreatedAtAction(nameof(GetTrip), new { id = createdTrip.TripId }, createdTrip);
+            try
+            {
+                var createdTrip = await _tripService.CreateTripAsync(trip, userId);
+                return CreatedAtAction(nameof(GetTrip), new { id = createdTrip.TripId }, createdTrip);
+            }
+            catch (InvalidOperationException ex) { return BadRequest(ex.Message); }
         }
 
         // PUT: api/trips/{id}

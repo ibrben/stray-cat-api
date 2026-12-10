@@ -2,6 +2,8 @@
 
 Stored blog OG images: [configuration, migration, backfill and tests](docs/blog-social-images.md).
 
+Trip scheduling: [fixed dates, customer-selected dates and frontend API contract](docs/trip-scheduling.md).
+
 A .NET 10.0 Web API for managing trips, bookings, and user authentication with Google OAuth integration.
 
 ## Features

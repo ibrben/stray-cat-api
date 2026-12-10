@@ -62,6 +62,7 @@ namespace StrayCat.Infrastructure.Data
                 entity.Property(e => e.Duration).HasMaxLength(50);
                 entity.Property(e => e.Currency).HasMaxLength(3);
                 entity.Property(e => e.Type).HasConversion<int>();
+                entity.Property(e => e.ScheduleMode).HasConversion<int>().HasDefaultValue(StrayCat.Domain.Enums.TripScheduleMode.FixedDate);
                 entity.Property(e => e.ImageUrl).HasMaxLength(500);
                 entity.Property(e => e.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP");
                 entity.Property(e => e.UpdatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP");
@@ -129,6 +130,9 @@ namespace StrayCat.Infrastructure.Data
                 entity.Property(e => e.IdCard).HasMaxLength(20);
                 entity.Property(e => e.PaymentConfirmationId).HasMaxLength(100);
                 
+                entity.HasOne(b => b.TripDate).WithMany().HasForeignKey(b => b.TripDateId)
+                      .OnDelete(DeleteBehavior.Restrict);
+
                 // Add unique constraint for ReferenceCode
                 entity.HasIndex(e => e.ReferenceCode).IsUnique();
                 

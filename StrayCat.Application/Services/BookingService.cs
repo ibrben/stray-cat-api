@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using StrayCat.Domain.Enums;
 using Microsoft.Extensions.Configuration;
 using StrayCat.Application.Common;
 using StrayCat.Application.DTOs;
@@ -28,7 +29,7 @@ public class BookingService : IBookingService
         public async Task<IEnumerable<BookingDto>> GetAllBookingsAsync()
         {
             var bookings = await _context.Bookings
-                .Include(b => b.Trip)
+                .Include(b => b.Trip).ThenInclude(t => t.TripDates)
                 .ToListAsync();
 
             return bookings.Select(MapToBookingDto);
@@ -37,7 +38,7 @@ public class BookingService : IBookingService
         public async Task<BookingDto?> GetBookingByIdAsync(int id)
         {
             var booking = await _context.Bookings
-                .Include(b => b.Trip)
+                .Include(b => b.Trip).ThenInclude(t => t.TripDates)
                 .FirstOrDefaultAsync(b => b.Id == id);
 
             return booking != null ? MapToBookingDto(booking) : null;
@@ -46,7 +47,7 @@ public class BookingService : IBookingService
         public async Task<BookingDto?> GetBookingByReferenceCodeAsync(string referenceCode)
         {
             var booking = await _context.Bookings
-                .Include(b => b.Trip)
+                .Include(b => b.Trip).ThenInclude(t => t.TripDates)
                 .FirstOrDefaultAsync(b => b.ReferenceCode == referenceCode);
 
             return booking != null ? MapToBookingDto(booking) : null;
@@ -54,19 +55,16 @@ public class BookingService : IBookingService
 
         public async Task<CreateBookingResponse> CreateBookingAsync(CreateBookingDto createBookingDto)
         {
-            // Check if trip exists and has available slots
-            var trip = await _context.Trips
-                .Include(t => t.Bookings)
+            if (createBookingDto.GuestCount <= 0)
+                throw new ArgumentException("Guest count must be at least 1.");
+            // Serialize capacity checks and contributor schedule edits for this trip.
+            await using var transaction = await _context.Database.BeginTransactionAsync();
+            await _context.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM trips WHERE \"Id\" = {createBookingDto.TripId} FOR UPDATE");
+            var trip = await _context.Trips.Include(t => t.Bookings).Include(t => t.TripDates)
                 .FirstOrDefaultAsync(t => t.Id == createBookingDto.TripId);
-
-            if (trip == null)
-                throw new ArgumentException("Trip not found");
-
-            var totalBookedGuests = trip.Bookings?.Sum(b => b.GuestCount) ?? 0;
-            var availableSlots = trip.MaxGuests - totalBookedGuests;
-
-            if (availableSlots < createBookingDto.GuestCount)
-                throw new InvalidOperationException("Not enough available slots for this trip");
+            if (trip == null) throw new ArgumentException("Trip not found");
+            var date = SelectDate(trip, createBookingDto.TripDateId);
+            EnsureCapacity(trip, date, createBookingDto.GuestCount);
 
             // Generate unique reference code
             string referenceCode;
@@ -81,6 +79,9 @@ public class BookingService : IBookingService
             var booking = new Booking
             {
                 TripId = createBookingDto.TripId,
+                TripDateId = date.Id,
+                SelectedStartDate = date.StartDate,
+                SelectedEndDate = date.EndDate,
                 ReferenceCode = referenceCode,
                 CustomerName = createBookingDto.CustomerName,
                 CustomerPhoneNo = createBookingDto.CustomerPhoneNo,
@@ -100,6 +101,7 @@ public class BookingService : IBookingService
             _context.Bookings.Add(booking);
             await _context.SaveChangesAsync();
 
+            await transaction.CommitAsync();
             var createdBookingDto = await GetBookingByIdAsync(booking.Id);
             
             return new CreateBookingResponse
@@ -111,9 +113,18 @@ public class BookingService : IBookingService
 
         public async Task<bool> UpdateBookingAsync(int id, BookingDto bookingDto)
         {
-            var existingBooking = await _context.Bookings.FindAsync(id);
-            if (existingBooking == null)
-                return false;
+            var tripId = await _context.Bookings.Where(b => b.Id == id).Select(b => (int?)b.TripId).SingleOrDefaultAsync();
+            if (tripId == null) return false;
+            await using var transaction = await _context.Database.BeginTransactionAsync();
+            await _context.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM trips WHERE \"Id\" = {tripId.Value} FOR UPDATE");
+            var existingBooking = await _context.Bookings.Include(b => b.Trip).ThenInclude(t => t.Bookings)
+                .Include(b => b.TripDate).SingleOrDefaultAsync(b => b.Id == id);
+            if (existingBooking == null) return false;
+            if (bookingDto.GuestCount <= 0) throw new ArgumentException("Guest count must be at least 1.");
+            if (bookingDto.TripDateId.HasValue && bookingDto.TripDateId != existingBooking.TripDateId)
+                throw new ArgumentException("Booking dates cannot be changed through this endpoint.");
+            if (bookingDto.Status != BookingStatus.Cancelled)
+                EnsureCapacity(existingBooking.Trip, existingBooking.TripDate, bookingDto.GuestCount, id);
 
             existingBooking.CustomerName = bookingDto.CustomerName;
             existingBooking.CustomerPhoneNo = bookingDto.CustomerPhoneNo;
@@ -127,6 +138,7 @@ public class BookingService : IBookingService
             existingBooking.UpdatedAt = DateTime.UtcNow;
 
             await _context.SaveChangesAsync();
+            await transaction.CommitAsync();
             return true;
         }
 
@@ -146,7 +158,7 @@ public class BookingService : IBookingService
             try
             {
                 var booking = await _context.Bookings
-                .Include(b => b.Trip)
+                .Include(b => b.Trip).ThenInclude(t => t.TripDates)
                     .FirstOrDefaultAsync(b => b.Id == bookingId && b.ReferenceCode == referenceCode);
 
                 if (booking == null)
@@ -202,7 +214,7 @@ public class BookingService : IBookingService
         public async Task<IEnumerable<BookingDto>> GetBookingsByTripIdAsync(int tripId)
         {
             var bookings = await _context.Bookings
-                .Include(b => b.Trip)
+                .Include(b => b.Trip).ThenInclude(t => t.TripDates)
                 .Where(b => b.TripId == tripId)
                 .ToListAsync();
 
@@ -223,20 +235,42 @@ public class BookingService : IBookingService
             {
                 // Admin can see all bookings
                 query = _context.Bookings
-                    .Include(b => b.Trip)
-                    .ThenInclude(t => t.Organizer);
+                    .Include(b => b.Trip).ThenInclude(t => t.TripDates)
+                    .Include(b => b.Trip).ThenInclude(t => t.Organizer);
             }
             else
             {
                 // Organizer can only see bookings for their own trips
                 query = _context.Bookings
-                    .Include(b => b.Trip)
-                    .ThenInclude(t => t.Organizer)
+                    .Include(b => b.Trip).ThenInclude(t => t.TripDates)
+                    .Include(b => b.Trip).ThenInclude(t => t.Organizer)
                     .Where(b => b.Trip.OrganizerId == userId);
             }
             
             var bookings = await query.ToListAsync();
             return bookings.Select(MapToBookingDto);
+        }
+
+        private static TripDate SelectDate(Trip trip, int? tripDateId)
+        {
+            if (trip.ScheduleMode == TripScheduleMode.ChooseDate && !tripDateId.HasValue)
+                throw new ArgumentException("tripDateId is required for ChooseDate events.");
+            var date = tripDateId.HasValue ? trip.TripDates.SingleOrDefault(d => d.Id == tripDateId)
+                : trip.TripDates.Count == 1 ? trip.TripDates.Single() : null;
+            if (date == null) throw new ArgumentException("Select a date belonging to this trip.");
+            if (!date.IsActive || date.StartDate <= DateTime.UtcNow)
+                throw new ArgumentException("The selected date is no longer available.");
+            return date;
+        }
+
+        private static void EnsureCapacity(Trip trip, TripDate? date, int guests, int? excludingBookingId = null)
+        {
+            // Legacy unassigned bookings conservatively consume capacity on all selectable dates.
+            var used = trip.Bookings.Where(b => b.Id != excludingBookingId && b.Status != BookingStatus.Cancelled &&
+                (trip.ScheduleMode == TripScheduleMode.FixedDate || b.TripDateId == null || b.TripDateId == date?.Id))
+                .Sum(b => b.GuestCount);
+            if (guests > trip.MaxGuests - used)
+                throw new InvalidOperationException("Not enough available slots for the selected date.");
         }
 
         private static BookingDto MapToBookingDto(Booking booking)
@@ -245,6 +279,9 @@ public class BookingService : IBookingService
             {
                 Id = booking.Id,
                 TripId = booking.TripId,
+                TripDateId = booking.TripDateId,
+                SelectedStartDate = booking.SelectedStartDate,
+                SelectedEndDate = booking.SelectedEndDate,
                 ReferenceCode = booking.ReferenceCode,
                 CustomerName = booking.CustomerName,
                 CustomerPhoneNo = booking.CustomerPhoneNo,
@@ -264,8 +301,8 @@ public class BookingService : IBookingService
                     TripId = booking.Trip.Id,
                     Title = booking.Trip.Title,
                     ImageUrl = booking.Trip.ImageUrl,
-                    StartDate = booking.Trip.TripDates.FirstOrDefault()?.StartDate,
-                    EndDate = booking.Trip.TripDates.FirstOrDefault()?.EndDate
+                    StartDate = booking.SelectedStartDate ?? (booking.Trip.TripDates.Count == 1 ? booking.Trip.TripDates.Single().StartDate : null),
+                    EndDate = booking.SelectedEndDate ?? (booking.Trip.TripDates.Count == 1 ? booking.Trip.TripDates.Single().EndDate : null)
                 } : null
             };
         }
