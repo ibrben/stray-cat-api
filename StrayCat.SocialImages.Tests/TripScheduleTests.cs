@@ -235,6 +235,23 @@ public class TripScheduleTests
         Assert.Equal(200, result.Booking.GrandTotal);
     }
 
+    [Fact]
+    public async Task Contributor_location_edit_is_persisted_in_database_and_returned_in_reads()
+    {
+        await using var f = await Fixture.Create();
+        var created = await f.Trips.CreateTripAsync(f.Choose(), f.Owner);
+        Assert.Equal("Bangkok", created.Location);
+        var update = (await f.Trips.GetTripByIdAsync(created.TripId))!;
+        update.Location = "Chiang Mai, Thailand";
+        Assert.True(await f.Trips.UpdateTripAsync(created.TripId, update, f.Owner));
+
+        f.Db.ChangeTracker.Clear();
+        var stored = await f.Db.Trips.AsNoTracking().SingleAsync(t => t.Id == created.TripId);
+        Assert.Equal("Chiang Mai, Thailand", stored.Location);
+        Assert.Equal("Chiang Mai, Thailand", (await f.Trips.GetTripByIdAsync(created.TripId))!.Location);
+        Assert.Equal("Chiang Mai, Thailand", (await f.Trips.GetAllTripsAsync()).Single(t => t.TripId == created.TripId).Location);
+    }
+
     private static DateTime Future(int days) => DateTime.UtcNow.Date.AddDays(days).AddHours(10);
     private sealed class Fixture : IAsyncDisposable
     {

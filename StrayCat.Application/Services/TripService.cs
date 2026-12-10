@@ -131,6 +131,7 @@ namespace StrayCat.Application.Services
                 throw new InvalidOperationException("Capacity cannot be smaller than existing booked guests.");
             existingTrip.Title = tripDto.Title;
             existingTrip.Description = tripDto.Description;
+            existingTrip.Location = tripDto.Location;
             existingTrip.Category = tripDto.Category;
             existingTrip.MaxGuests = tripDto.MaxGuests;
             existingTrip.Price = tripDto.Price;
