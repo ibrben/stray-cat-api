@@ -12,5 +12,7 @@ public interface IBookingService
     Task<bool> DeleteBookingAsync(int id);
     Task<IEnumerable<BookingDto>> GetBookingsByTripIdAsync(int tripId);
     Task<IEnumerable<BookingDto>> GetBookingsForUserAsync(int userId, string userEmail);
+    Task<BookingDto?> ConfirmCashAsync(int id, int actorId);
+    Task<bool> CanManageBookingAsync(int id, int actorId);
     Task<bool> ConfirmPaymentAsync(string confirmationId, int bookingId, string referenceCode);
 }
