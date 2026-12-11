@@ -110,6 +110,7 @@ namespace StrayCat.Infrastructure.Data
                 entity.Property(e => e.Name).IsRequired().HasMaxLength(200);
                 entity.Property(e => e.Email).IsRequired().HasMaxLength(255);
                 entity.Property(e => e.PasswordHash).IsRequired().HasMaxLength(255);
+                entity.Property(e => e.AcceptCash).HasDefaultValue(false);
                 entity.Property(e => e.AvatarInitial).HasMaxLength(10);
                 entity.Property(e => e.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP");
                 entity.Property(e => e.UpdatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP");
@@ -129,6 +130,13 @@ namespace StrayCat.Infrastructure.Data
                 entity.Property(e => e.UpdatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP");
                 entity.Property(e => e.IdCard).HasMaxLength(20);
                 entity.Property(e => e.PaymentConfirmationId).HasMaxLength(100);
+                entity.Property(e => e.PaymentMethod).HasMaxLength(20);
+                entity.Property(e => e.AdditionalPaymentConfirmationId).HasMaxLength(100);
+                entity.Property(e => e.CancellationReason).HasMaxLength(50);
+                entity.Property(e => e.LatePaymentConfirmationId).HasMaxLength(100);
+                entity.HasIndex(e => new { e.PaymentDueAt, e.Id })
+                      .HasFilter("\"Status\" = 'Waiting for Payment' AND \"PaymentDueAt\" IS NOT NULL");
+
                 
                 entity.HasOne(b => b.TripDate).WithMany().HasForeignKey(b => b.TripDateId)
                       .OnDelete(DeleteBehavior.Restrict);

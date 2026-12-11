@@ -18,6 +18,7 @@ namespace StrayCat.Domain.Entities
         public bool IsVerified { get; set; }
         
         public bool IsActive { get; set; }
+        public bool AcceptCash { get; set; }
         
         public bool InviteTokenUsed { get; set; }
         

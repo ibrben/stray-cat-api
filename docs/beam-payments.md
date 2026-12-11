@@ -22,7 +22,7 @@ Webhooks verify the raw body with base64-decoded HMAC-SHA256 and a constant-time
 
 The return page POSTs `/api/payment/status` with the reference. This reconciles the stored link through the same verification path, then displays the current booking state. It polls a bounded number of times and offers a manual retry. Returning from checkout alone never marks a booking paid. Catalog prices determine checkout totals; browser-supplied totals must agree. Booking edits cannot replace payment status or change an existing checkout's amount/quantity.
 
-No database migration is needed: the existing stored checkout URL identifies its Beam payment link, and PaymentConfirmationId records the verified link ID.
+The existing stored checkout URL identifies its Beam payment link, and PaymentConfirmationId records the verified link ID. The [payment expiration feature](booking-payment-expiration.md) adds a separate migration for deadlines and cancellation audit. New Beam links share the stored booking deadline, defaulting to 24 hours. Verified payments discovered after cancellation are recorded for manual review without restoring seats.
 
 ## Verification
 

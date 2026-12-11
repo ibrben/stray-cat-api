@@ -60,6 +60,7 @@ namespace StrayCat.Application.Services
                     ProfilePictureUrl = user.ProfilePictureUrl,
                     MobilePhone = user.MobilePhone,
                     IsVerified = user.IsVerified,
+                    AcceptCash = user.AcceptCash,
                     IsActive = user.IsActive
                 }
             };
@@ -80,6 +81,7 @@ namespace StrayCat.Application.Services
                 ProfilePictureUrl = user.ProfilePictureUrl,
                 MobilePhone = user.MobilePhone,
                 IsVerified = user.IsVerified,
+                AcceptCash = user.AcceptCash,
                 IsActive = user.IsActive
             };
         }
@@ -231,6 +233,7 @@ namespace StrayCat.Application.Services
                         ProfilePictureUrl = user.ProfilePictureUrl,
                         MobilePhone = user.MobilePhone,
                         IsVerified = user.IsVerified,
+                        AcceptCash = user.AcceptCash,
                         IsActive = user.IsActive
                     }
                 };
@@ -269,6 +272,7 @@ namespace StrayCat.Application.Services
                 ProfilePictureUrl = user.ProfilePictureUrl,
                 MobilePhone = user.MobilePhone,
                 IsVerified = user.IsVerified,
+                AcceptCash = user.AcceptCash,
                 IsActive = user.IsActive
             };
         }

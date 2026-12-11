@@ -10,6 +10,7 @@ import uuid
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--no-restore", action="store_true", help="Use an already restored package graph")
+    parser.add_argument("--no-build", action="store_true", help="Test a previously built assembly")
     parser.add_argument("--filter")
     arguments = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
@@ -40,6 +41,8 @@ def main():
                    "--disable-build-servers", "--verbosity", "minimal"]
         if arguments.no_restore:
             command.append("--no-restore")
+        if arguments.no_build:
+            command.append("--no-build")
         if arguments.filter:
             command.extend(["--filter", arguments.filter])
         return subprocess.run(command, cwd=root, env=env).returncode

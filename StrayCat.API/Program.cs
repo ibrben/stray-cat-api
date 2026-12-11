@@ -15,6 +15,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Http;
 using Microsoft.OpenApi;
 using StrayCat.API.Middleware;
+using StrayCat.API.Workers;
 using StrayCat.Application.DTOs;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -53,6 +54,15 @@ builder.Services.AddSwaggerGen(options =>
 builder.Services.Configure<FrontendSettings>(builder.Configuration.GetSection("Frontend"));
 builder.Services.Configure<GoogleAuthSettings>(builder.Configuration.GetSection("Authentication:Google"));
 builder.Services.Configure<R2StorageSettings>(builder.Configuration.GetSection("CloudflareR2"));
+builder.Services.AddOptions<BookingPaymentSettings>()
+    .Bind(builder.Configuration.GetSection(BookingPaymentSettings.SectionName))
+    .Validate(settings => settings.IsValid(), "BookingPayment durations must be positive and within supported limits; BatchSize must be 1–1000.")
+    .ValidateOnStart();
+builder.Services.AddSingleton(TimeProvider.System);
+var bookingPaymentSettings = builder.Configuration.GetSection(BookingPaymentSettings.SectionName).Get<BookingPaymentSettings>() ?? new();
+if (bookingPaymentSettings.ExpirationEnabled && bookingPaymentSettings.WorkerEnabled)
+    builder.Services.AddHostedService<BookingExpirationWorker>();
+
 
 // Register settings as services for injection
 builder.Services.AddSingleton(sp => sp.GetRequiredService<IOptions<FrontendSettings>>().Value);
@@ -89,7 +99,9 @@ builder.Services.AddScoped<IBlogSocialImageGenerator, BlogSocialImages>();
 builder.Services.AddScoped<IBlogWritingInvitationService, BlogWritingInvitationService>();
 
 // Register Booking services
-builder.Services.AddScoped<IBookingService, BookingService>();
+builder.Services.AddScoped<BookingService>();
+builder.Services.AddScoped<IBookingService>(sp => sp.GetRequiredService<BookingService>());
+builder.Services.AddScoped<IBookingExpirationService, BookingExpirationService>();
 builder.Services.AddScoped<IReferenceCodeGenerator, ReferenceCodeGenerator>();
 
 // Register AuthService
@@ -138,6 +150,17 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     });
 
 var app = builder.Build();
+if (args.Contains("--backfill-booking-payment-deadlines"))
+{
+    await using var scope = app.Services.CreateAsyncScope();
+    var changed = await BookingDeadlineBackfill.RunAsync(
+        scope.ServiceProvider.GetRequiredService<StrayCatDbContext>(),
+        scope.ServiceProvider.GetRequiredService<IOptions<BookingPaymentSettings>>().Value,
+        scope.ServiceProvider.GetRequiredService<TimeProvider>());
+    Console.WriteLine($"Payment deadlines assigned to {changed} existing waiting bookings. No bookings cancelled.");
+    return;
+}
+
 if (args.Contains("--backfill-blog-social-images"))
 {
     await using var scope = app.Services.CreateAsyncScope();

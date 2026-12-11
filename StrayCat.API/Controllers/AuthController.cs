@@ -81,6 +81,7 @@ namespace StrayCat.API.Controllers
                 if (user == null)
                     return NotFound("User not found.");
 
+                if (!user.IsActive) return Forbid();
                 return Ok(user);
             }
             catch

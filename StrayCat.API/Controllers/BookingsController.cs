@@ -86,10 +86,31 @@ namespace StrayCat.API.Controllers
             }
         }
 
+        [HttpPost("{id}/confirm-cash")]
+        [Authorize]
+        public async Task<IActionResult> ConfirmCash(int id)
+        {
+            if (!int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var actorId)) return Unauthorized();
+            try
+            {
+                var booking = await _bookingService.ConfirmCashAsync(id, actorId);
+                Response.Headers.CacheControl = "no-store";
+                return booking == null ? NotFound() : Ok(booking);
+            }
+            catch (UnauthorizedAccessException) { return Forbid(); }
+            catch (InvalidOperationException ex) { return Conflict(new { message = ex.Message }); }
+            catch (HttpRequestException) { return StatusCode(503, new { message = "Online payment verification is unavailable. Retry before collecting cash." }); }
+            catch (TaskCanceledException) { return StatusCode(503); }
+            catch (System.Text.Json.JsonException) { return StatusCode(503); }
+        }
+
         // PUT: api/bookings/{id}
         [HttpPut("{id}")]
+        [Authorize]
         public async Task<IActionResult> UpdateBooking(int id, [FromBody] BookingDto bookingDto)
         {
+            if (!int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var actorId)) return Unauthorized();
+            if (!await _bookingService.CanManageBookingAsync(id, actorId)) return Forbid();
             try
             {
                 var success = await _bookingService.UpdateBookingAsync(id, bookingDto);
@@ -101,11 +122,17 @@ namespace StrayCat.API.Controllers
 
         // DELETE: api/bookings/{id}
         [HttpDelete("{id}")]
+        [Authorize]
         public async Task<IActionResult> DeleteBooking(int id)
         {
+            if (!int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var actorId)) return Unauthorized();
+            if (!await _bookingService.CanManageBookingAsync(id, actorId)) return Forbid();
+            var booking = await _bookingService.GetBookingByIdAsync(id);
+            if (booking?.Status == StrayCat.Application.Common.BookingStatus.Confirmed)
+                return Conflict(new { message = "Confirmed bookings must be retained for payment audit." });
             var success = await _bookingService.DeleteBookingAsync(id);
             if (!success)
-                return NotFound();
+                return Conflict(new { message = "Booking was removed or has payment history and must be retained." });
 
             return NoContent();
         }

@@ -51,6 +51,20 @@ namespace StrayCat.Domain.Entities
         [StringLength(50)]
         public string Status { get; set; } = string.Empty;
         
+        public string? PaymentMethod { get; set; }
+        public int? CashConfirmedByUserId { get; set; }
+        public DateTime? CashConfirmedAt { get; set; }
+        public bool PaymentReviewRequired { get; set; }
+        public string? AdditionalPaymentConfirmationId { get; set; }
+        public DateTime? AdditionalPaymentReceivedAt { get; set; }
+
+        public DateTime? PaymentDueAt { get; set; }
+        public DateTime? CancelledAt { get; set; }
+        public string? CancellationReason { get; set; }
+        public string? LatePaymentConfirmationId { get; set; }
+        public DateTime? LatePaymentReceivedAt { get; set; }
+        public DateTime? ExpirationNextAttemptAt { get; set; }
+
         public DateTime CreatedAt { get; set; }
         
         public DateTime UpdatedAt { get; set; }

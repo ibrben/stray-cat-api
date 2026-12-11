@@ -31,12 +31,23 @@ public class BeamPaymentService : IPaymentService
 
     public async Task<bool> VerifyPaymentAsync(string paymentLinkId, string referenceCode, decimal amount, string checkoutUrl)
     {
-        if (PaymentLinkId(checkoutUrl) != paymentLinkId) return false;
-        var link = await GetPaymentLink(paymentLinkId);
-        return link.PaymentLinkId == paymentLinkId && link.Status == "PAID" &&
-            link.MerchantId == _configuration["Payment:ApiId"] && link.Url == checkoutUrl &&
-            link.Order is not null && link.Order.ReferenceId == referenceCode && link.Order.Currency == "THB" &&
-            link.Order.NetAmount == amount * 100;
+        return await GetPaymentStateAsync(paymentLinkId, referenceCode, amount, checkoutUrl) == PaymentVerification.Paid;
+    }
+
+    public async Task<PaymentVerification> GetPaymentStateAsync(string paymentLinkId, string referenceCode, decimal amount, string checkoutUrl, CancellationToken cancellationToken = default)
+    {
+        if (PaymentLinkId(checkoutUrl) != paymentLinkId) return PaymentVerification.Unknown;
+        var link = await GetPaymentLink(paymentLinkId, cancellationToken);
+        if (link.PaymentLinkId != paymentLinkId || link.MerchantId != _configuration["Payment:ApiId"] ||
+            link.Url != checkoutUrl || link.Order == null || link.Order.ReferenceId != referenceCode ||
+            link.Order.Currency != "THB" || link.Order.NetAmount != amount * 100)
+            return PaymentVerification.Unknown;
+        return link.Status switch
+        {
+            "PAID" => PaymentVerification.Paid,
+            "ACTIVE" or "EXPIRED" or "DISABLED" => PaymentVerification.Unpaid,
+            _ => PaymentVerification.Unknown
+        };
     }
 
     public static string? PaymentLinkId(string? checkoutUrl)
@@ -47,16 +58,16 @@ public class BeamPaymentService : IPaymentService
         return System.Text.RegularExpressions.Regex.IsMatch(id, "^[A-Za-z0-9_-]{1,100}$") ? id : null;
     }
 
-    private async Task<BeamPaymentLinkDto> GetPaymentLink(string id)
+    private async Task<BeamPaymentLinkDto> GetPaymentLink(string id, CancellationToken cancellationToken = default)
     {
         if (!System.Text.RegularExpressions.Regex.IsMatch(id, "^[A-Za-z0-9_-]{1,100}$"))
             throw new ArgumentException("Invalid payment link ID.");
         var settings = Settings();
         using var request = new HttpRequestMessage(HttpMethod.Get, $"{settings.Url.TrimEnd('/')}/api/v1/payment-links/{Uri.EscapeDataString(id)}");
         request.Headers.Authorization = new("Basic", Convert.ToBase64String(Encoding.UTF8.GetBytes($"{settings.ApiId}:{settings.ApiKey}")));
-        using var response = await _httpClient.SendAsync(request);
+        using var response = await _httpClient.SendAsync(request, cancellationToken);
         response.EnsureSuccessStatusCode();
-        return JsonSerializer.Deserialize<BeamPaymentLinkDto>(await response.Content.ReadAsStringAsync(), new JsonSerializerOptions(JsonSerializerDefaults.Web))
+        return JsonSerializer.Deserialize<BeamPaymentLinkDto>(await response.Content.ReadAsStringAsync(cancellationToken), new JsonSerializerOptions(JsonSerializerDefaults.Web))
             ?? throw new InvalidOperationException("Invalid Beam payment link response.");
     }
 
@@ -88,7 +99,11 @@ public class BeamPaymentService : IPaymentService
         return $"{frontendUrl!.TrimEnd('/')}/confirm?refCode={Uri.EscapeDataString(referenceCode)}";
     }
 
-    public async Task<string> CreatePaymentUrl(string productName, int productId, string refCode, decimal amount, decimal unitPrice, int quantity, string imgUrl)
+    public Task<string> CreatePaymentUrl(string productName, int productId, string refCode, decimal amount, decimal unitPrice, int quantity, string imgUrl)
+        => CreatePaymentUrlWithDeadlineAsync(productName, productId, refCode, amount, unitPrice, quantity, imgUrl,
+            DateTime.UtcNow.Add(_configuration.GetSection(BookingPaymentSettings.SectionName).Get<BookingPaymentSettings>()?.PaymentWindow ?? TimeSpan.FromDays(1)));
+
+    public async Task<string> CreatePaymentUrlWithDeadlineAsync(string productName, int productId, string refCode, decimal amount, decimal unitPrice, int quantity, string imgUrl, DateTime? paymentDueAt)
     {
         var redirectUrl = BuildReturnUrl(_configuration["Frontend:Url"] ?? _configuration["FRONTEND_URL"], refCode);
         var paymentSettings = Settings();
@@ -97,7 +112,7 @@ public class BeamPaymentService : IPaymentService
         {
             CollectDeliveryAddress = false,
             CollectPhoneNumber = false,
-            ExpiresAt = DateTime.UtcNow.AddHours(1),
+            ExpiresAt = paymentDueAt,
             FeeType = "TRANSACTION_FEE",
             LinkSettings = new LinkSettingsDto
             {
