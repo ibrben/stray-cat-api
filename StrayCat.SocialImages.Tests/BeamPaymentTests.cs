@@ -153,6 +153,8 @@ public class BeamPaymentTests
     }
     private sealed class Bookings : IBookingService
     {
+        public Task<BookingDto?> ConfirmCashAsync(int id, int actor) => throw new NotSupportedException();
+        public Task<bool> CanManageBookingAsync(int id, int actor) => throw new NotSupportedException();
         public int ConfirmCalls;
         public bool Confirmed = true, Found = true;
         public Task<BookingDto?> GetBookingByReferenceCodeAsync(string reference) => Task.FromResult<BookingDto?>(Found ? new() { Id = 1, ReferenceCode = "ABC1234", PaymentIntentClientSecret = Checkout, Status = ConfirmCalls > 0 && Confirmed ? "Confirmed" : "Waiting for Payment" } : null);

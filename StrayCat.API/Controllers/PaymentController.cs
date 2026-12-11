@@ -34,7 +34,7 @@ public class PaymentController : ControllerBase
         if (!Regex.IsMatch(request.ReferenceCode ?? "", "^[A-Za-z0-9]{7}$")) return BadRequest();
         var booking = await _bookingService.GetBookingByReferenceCodeAsync(request.ReferenceCode!);
         if (booking == null) return NotFound();
-        if (booking.Status == BookingStatus.WaitingForPayment)
+        if (booking.Status == BookingStatus.WaitingForPayment || (booking.PaymentMethod == "Cash" && !booking.PaymentReviewRequired))
         {
             var id = BeamPaymentService.PaymentLinkId(booking.PaymentIntentClientSecret);
             if (id != null)

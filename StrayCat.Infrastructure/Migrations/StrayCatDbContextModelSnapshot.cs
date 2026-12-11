@@ -202,6 +202,19 @@ namespace StrayCat.Infrastructure.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
 
+                    b.Property<string>("AdditionalPaymentConfirmationId")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<DateTime?>("AdditionalPaymentReceivedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("CashConfirmedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int?>("CashConfirmedByUserId")
+                        .HasColumnType("integer");
+
                     b.Property<DateTime>("CreatedAt")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("timestamp with time zone")
@@ -244,6 +257,13 @@ namespace StrayCat.Infrastructure.Migrations
                     b.Property<string>("PaymentIntentClientSecret")
                         .HasMaxLength(255)
                         .HasColumnType("character varying(255)");
+
+                    b.Property<string>("PaymentMethod")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<bool>("PaymentReviewRequired")
+                        .HasColumnType("boolean");
 
                     b.Property<string>("ReferenceCode")
                         .IsRequired()
@@ -331,6 +351,11 @@ namespace StrayCat.Infrastructure.Migrations
                         .HasColumnType("integer");
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<bool>("AcceptCash")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
 
                     b.Property<string>("AvatarInitial")
                         .IsRequired()
