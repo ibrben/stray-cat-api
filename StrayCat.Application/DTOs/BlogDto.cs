@@ -21,6 +21,9 @@ namespace StrayCat.Application.DTOs
         [JsonPropertyName("featuredImageUrl")]
         public string? FeaturedImageUrl { get; set; }
         
+        [JsonPropertyName("socialImageUrl")]
+        public string? SocialImageUrl { get; set; }
+
         [JsonPropertyName("slug")]
         public string? Slug { get; set; }
         

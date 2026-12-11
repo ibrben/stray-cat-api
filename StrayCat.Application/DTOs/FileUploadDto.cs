@@ -81,6 +81,7 @@ namespace StrayCat.Application.DTOs
 
     public class BlogConfirmUploadDto
     {
+        public bool IsFeaturedImage { get; set; }
         public int BlogId { get; set; }
         public string FileName { get; set; } = string.Empty;
         public int DisplayOrder { get; set; }

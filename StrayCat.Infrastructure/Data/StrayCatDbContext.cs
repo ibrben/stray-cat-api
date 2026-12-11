@@ -5,8 +5,36 @@ namespace StrayCat.Infrastructure.Data
 {
     public class StrayCatDbContext : DbContext
     {
-        public StrayCatDbContext(DbContextOptions<StrayCatDbContext> options) : base(options)
+        private readonly IBlogSocialImageGenerator? socialImages;
+        public StrayCatDbContext(DbContextOptions<StrayCatDbContext> options, IBlogSocialImageGenerator? socialImages = null) : base(options)
         {
+            this.socialImages = socialImages;
+        }
+
+        public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+        {
+            foreach (var entry in ChangeTracker.Entries<Blog>().Where(e => e.State is EntityState.Added or EntityState.Modified).ToArray())
+            {
+                var blog = entry.Entity;
+                if (!blog.IsPublished)
+                {
+                    blog.SocialImageUrl = null;
+                    blog.SocialImageHash = null;
+                    continue;
+                }
+                blog.PublicationStatus = StrayCat.Domain.Enums.PublicationStatus.Published;
+                blog.PublishedAt ??= DateTime.UtcNow;
+                if (socialImages is null) throw new InvalidOperationException("Blog social image generator is not configured.");
+                await socialImages.GenerateAsync(blog, cancellationToken);
+            }
+            return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+        }
+
+        public override int SaveChanges(bool acceptAllChangesOnSuccess)
+        {
+            if (ChangeTracker.Entries<Blog>().Any(e => e.State is EntityState.Added or EntityState.Modified))
+                throw new NotSupportedException("Use SaveChangesAsync for blog writes so publication images are generated before saving.");
+            return base.SaveChanges(acceptAllChangesOnSuccess);
         }
 
         public DbSet<Trip> Trips { get; set; }
@@ -34,6 +62,7 @@ namespace StrayCat.Infrastructure.Data
                 entity.Property(e => e.Duration).HasMaxLength(50);
                 entity.Property(e => e.Currency).HasMaxLength(3);
                 entity.Property(e => e.Type).HasConversion<int>();
+                entity.Property(e => e.ScheduleMode).HasConversion<int>().HasDefaultValue(StrayCat.Domain.Enums.TripScheduleMode.FixedDate);
                 entity.Property(e => e.ImageUrl).HasMaxLength(500);
                 entity.Property(e => e.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP");
                 entity.Property(e => e.UpdatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP");
@@ -101,6 +130,9 @@ namespace StrayCat.Infrastructure.Data
                 entity.Property(e => e.IdCard).HasMaxLength(20);
                 entity.Property(e => e.PaymentConfirmationId).HasMaxLength(100);
                 
+                entity.HasOne(b => b.TripDate).WithMany().HasForeignKey(b => b.TripDateId)
+                      .OnDelete(DeleteBehavior.Restrict);
+
                 // Add unique constraint for ReferenceCode
                 entity.HasIndex(e => e.ReferenceCode).IsUnique();
                 
@@ -144,6 +176,8 @@ namespace StrayCat.Infrastructure.Data
             modelBuilder.Entity<Blog>(entity =>
             {
                 entity.ToTable("blogs");
+                entity.Property(e => e.SocialImageUrl).HasMaxLength(2048);
+                entity.Property(e => e.SocialImageHash).HasMaxLength(64).IsConcurrencyToken();
                 entity.HasKey(e => e.Id);
                 entity.Property(e => e.Title).IsRequired().HasMaxLength(200);
                 entity.Property(e => e.Content).IsRequired();

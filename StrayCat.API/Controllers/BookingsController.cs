@@ -90,11 +90,13 @@ namespace StrayCat.API.Controllers
         [HttpPut("{id}")]
         public async Task<IActionResult> UpdateBooking(int id, [FromBody] BookingDto bookingDto)
         {
-            var success = await _bookingService.UpdateBookingAsync(id, bookingDto);
-            if (!success)
-                return NotFound();
-
-            return NoContent();
+            try
+            {
+                var success = await _bookingService.UpdateBookingAsync(id, bookingDto);
+                return success ? NoContent() : NotFound();
+            }
+            catch (ArgumentException ex) { return BadRequest(ex.Message); }
+            catch (InvalidOperationException ex) { return BadRequest(ex.Message); }
         }
 
         // DELETE: api/bookings/{id}

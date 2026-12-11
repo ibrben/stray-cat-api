@@ -3,4 +3,5 @@
   <Project Path="StrayCat.Application/StrayCat.Application.csproj" />
   <Project Path="StrayCat.Domain/StrayCat.Domain.csproj" />
   <Project Path="StrayCat.Infrastructure/StrayCat.Infrastructure.csproj" />
+  <Project Path="StrayCat.SocialImages.Tests/StrayCat.SocialImages.Tests.csproj" />
 </Solution>

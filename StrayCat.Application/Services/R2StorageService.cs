@@ -69,6 +69,17 @@ namespace StrayCat.Application.Services
             return $"{_baseUrl}/{key}";
         }
 
+        public async Task<bool> FileExistsAsync(string fileName, string folder, CancellationToken cancellationToken = default)
+        {
+            try
+            {
+                var metadata = await _s3Client.GetObjectMetadataAsync(new GetObjectMetadataRequest
+                { BucketName = _bucketName, Key = $"{folder}/{fileName}" }, cancellationToken);
+                return metadata.HttpStatusCode == System.Net.HttpStatusCode.OK && metadata.ContentLength > 0;
+            }
+            catch (AmazonS3Exception ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound) { return false; }
+        }
+
         public async Task<bool> DeleteFileAsync(string fileUrl)
         {
             try

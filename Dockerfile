@@ -1,5 +1,6 @@
 # Use the official .NET 10.0 runtime as a parent image
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS base
+RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-pil libraqm0 && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 EXPOSE 80
 EXPOSE 443
