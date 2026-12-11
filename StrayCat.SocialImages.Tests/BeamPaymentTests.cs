@@ -39,6 +39,37 @@ public class BeamPaymentTests
     }
 
     [Fact]
+    public async Task Checkout_uses_exact_booking_deadline_and_supports_expiration_pause()
+    {
+        var handler = new Handler("{\"url\":\"" + Checkout + "\"}");
+        var service = new BeamPaymentService(Config(), new HttpClient(handler));
+        var deadline = new DateTime(2030, 1, 2, 3, 4, 5, DateTimeKind.Utc);
+        await service.CreatePaymentUrlWithDeadlineAsync("Trip", 1, "ABC1234", 250, 125, 2, "", deadline);
+        using (var body = JsonDocument.Parse(handler.Body!))
+            Assert.Equal(deadline, body.RootElement.GetProperty("expiresAt").GetDateTime());
+        await service.CreatePaymentUrlWithDeadlineAsync("Trip", 1, "ABC1234", 250, 125, 2, "", null);
+        using (var body = JsonDocument.Parse(handler.Body!))
+            Assert.Equal(JsonValueKind.Null, body.RootElement.GetProperty("expiresAt").ValueKind);
+    }
+
+    [Theory]
+    [InlineData("ACTIVE", PaymentVerification.Unpaid)]
+    [InlineData("EXPIRED", PaymentVerification.Unpaid)]
+    [InlineData("DISABLED", PaymentVerification.Unpaid)]
+    [InlineData("PAID", PaymentVerification.Paid)]
+    [InlineData("REFUNDED", PaymentVerification.Unknown)]
+    [InlineData("VOIDED", PaymentVerification.Unknown)]
+    [InlineData("unexpected", PaymentVerification.Unknown)]
+    public async Task Cleanup_distinguishes_unpaid_from_ambiguous_or_mismatched_provider_results(string status, PaymentVerification expected)
+    {
+        var handler = new Handler(Link(status: status));
+        var service = new BeamPaymentService(Config(), new HttpClient(handler));
+        Assert.Equal(expected, await service.GetPaymentStateAsync("link_123", "ABC1234", 250, Checkout));
+        handler.Response = Link(status: status, amount: 100);
+        Assert.Equal(PaymentVerification.Unknown, await service.GetPaymentStateAsync("link_123", "ABC1234", 250, Checkout));
+    }
+
+    [Fact]
     public void Checkout_amounts_are_integer_satang_without_rounding_customer_totals()
     {
         Assert.Equal(12550, BeamPaymentService.ToSatang(125.50m));

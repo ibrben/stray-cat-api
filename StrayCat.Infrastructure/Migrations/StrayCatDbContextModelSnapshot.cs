@@ -209,6 +209,13 @@ namespace StrayCat.Infrastructure.Migrations
                     b.Property<DateTime?>("AdditionalPaymentReceivedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("CancellationReason")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<DateTime?>("CancelledAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<DateTime?>("CashConfirmedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -235,6 +242,9 @@ namespace StrayCat.Infrastructure.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
 
+                    b.Property<DateTime?>("ExpirationNextAttemptAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<decimal>("GrandTotal")
                         .HasColumnType("numeric");
 
@@ -245,6 +255,13 @@ namespace StrayCat.Infrastructure.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
 
+                    b.Property<string>("LatePaymentConfirmationId")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<DateTime?>("LatePaymentReceivedAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<string>("Notes")
                         .IsRequired()
                         .HasMaxLength(1000)
@@ -253,6 +270,9 @@ namespace StrayCat.Infrastructure.Migrations
                     b.Property<string>("PaymentConfirmationId")
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
+
+                    b.Property<DateTime?>("PaymentDueAt")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("PaymentIntentClientSecret")
                         .HasMaxLength(255)
@@ -307,6 +327,9 @@ namespace StrayCat.Infrastructure.Migrations
                     b.HasIndex("TripDateId");
 
                     b.HasIndex("TripId");
+
+                    b.HasIndex("PaymentDueAt", "Id")
+                        .HasFilter("\"Status\" = 'Waiting for Payment' AND \"PaymentDueAt\" IS NOT NULL");
 
                     b.ToTable("bookings", (string)null);
                 });

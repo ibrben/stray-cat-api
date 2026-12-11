@@ -6,7 +6,7 @@ public class BeamCheckoutDto
 {
     public bool CollectDeliveryAddress { get; set; }
     public bool CollectPhoneNumber { get; set; }
-    public DateTime ExpiresAt { get; set; }
+    public DateTime? ExpiresAt { get; set; }
     public string FeeType { get; set; }
     public LinkSettingsDto LinkSettings { get; set; }
     public OrderDto Order { get; set; }
