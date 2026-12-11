@@ -18,6 +18,10 @@ using StrayCat.API.Middleware;
 using StrayCat.Application.DTOs;
 
 var builder = WebApplication.CreateBuilder(args);
+if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("Frontend__Url")) &&
+    Environment.GetEnvironmentVariable("FRONTEND_URL") is { Length: > 0 } legacyFrontend)
+    builder.Configuration["Frontend:Url"] = legacyFrontend;
+
 
 // Add services to the container.
 builder.Services.AddControllers();
