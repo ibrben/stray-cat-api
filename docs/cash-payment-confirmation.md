@@ -32,3 +32,7 @@ Use an isolated PostgreSQL database only:
 ```sh
 python3 tests/run_blog_social_images.py --no-restore --filter 'FullyQualifiedName~CashPaymentTests|FullyQualifiedName~BeamPaymentTests|FullyQualifiedName~TripScheduleTests|FullyQualifiedName~TripScheduleMigrationTests'
 ```
+
+## Payment deadlines
+
+The [payment expiration feature](booking-payment-expiration.md) enforces stored deadlines during cash confirmation. An overdue verified-unpaid booking is cancelled instead of accepting cash. Delayed verified online payments are reconciled first. Turning off only the worker leaves this check and manual cleanup active.

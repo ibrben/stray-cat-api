@@ -58,6 +58,13 @@ namespace StrayCat.Domain.Entities
         public string? AdditionalPaymentConfirmationId { get; set; }
         public DateTime? AdditionalPaymentReceivedAt { get; set; }
 
+        public DateTime? PaymentDueAt { get; set; }
+        public DateTime? CancelledAt { get; set; }
+        public string? CancellationReason { get; set; }
+        public string? LatePaymentConfirmationId { get; set; }
+        public DateTime? LatePaymentReceivedAt { get; set; }
+        public DateTime? ExpirationNextAttemptAt { get; set; }
+
         public DateTime CreatedAt { get; set; }
         
         public DateTime UpdatedAt { get; set; }

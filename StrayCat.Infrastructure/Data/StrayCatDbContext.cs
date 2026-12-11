@@ -132,6 +132,11 @@ namespace StrayCat.Infrastructure.Data
                 entity.Property(e => e.PaymentConfirmationId).HasMaxLength(100);
                 entity.Property(e => e.PaymentMethod).HasMaxLength(20);
                 entity.Property(e => e.AdditionalPaymentConfirmationId).HasMaxLength(100);
+                entity.Property(e => e.CancellationReason).HasMaxLength(50);
+                entity.Property(e => e.LatePaymentConfirmationId).HasMaxLength(100);
+                entity.HasIndex(e => new { e.PaymentDueAt, e.Id })
+                      .HasFilter("\"Status\" = 'Waiting for Payment' AND \"PaymentDueAt\" IS NOT NULL");
+
                 
                 entity.HasOne(b => b.TripDate).WithMany().HasForeignKey(b => b.TripDateId)
                       .OnDelete(DeleteBehavior.Restrict);

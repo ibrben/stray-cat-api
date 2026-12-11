@@ -41,7 +41,7 @@ On PUT, `availableDates` is the complete replacement list. Omit both it and lega
 
 Every date entry returns `tripDateId`, `startDate`, `endDate`, `isActive`, `bookedGuests`, `remainingGuests`, `isBookable`. Entries are sorted by start date and ID. Inactive and past entries remain available for contributor editing but are not bookable. Public list excludes trips without an active future date.
 
-For ChooseDate, `maxGuests` is capacity **per session**, and top-level `bookedGuest` is aggregate attendance across sessions. **Never compare aggregate `bookedGuest` against `maxGuests` to decide whether a ChooseDate event is sold out.** Use the session availability fields. Cancelled bookings (`"Cancel"`) release capacity; existing waiting/pending bookings still consume capacity. There is no new payment-hold expiration system in this change.
+For ChooseDate, `maxGuests` is capacity **per session**, and top-level `bookedGuest` is aggregate attendance across sessions. **Never compare aggregate `bookedGuest` against `maxGuests` to decide whether a ChooseDate event is sold out.** Use the session availability fields. Cancelled bookings (`"Cancel"`) release capacity; existing waiting/pending bookings still consume capacity. Overdue unpaid holds are cancelled by the configurable [payment expiration worker or manual endpoint](booking-payment-expiration.md).
 
 The currently checked Next.js source only renders a single date and does not yet implement this UI. Frontend integration must precede enabling ChooseDate events in production:
 
