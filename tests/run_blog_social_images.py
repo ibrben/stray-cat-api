@@ -12,6 +12,8 @@ def main():
     parser.add_argument("--no-restore", action="store_true", help="Use an already restored package graph")
     parser.add_argument("--no-build", action="store_true", help="Test a previously built assembly")
     parser.add_argument("--filter")
+    parser.add_argument("--project", default="StrayCat.SocialImages.Tests",
+                        help="Test project directory, e.g. StrayCat.Authentication.Tests")
     arguments = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
     context = os.environ.get("AUTH_TEST_DOCKER_CONTEXT", "desktop-linux")
@@ -37,7 +39,8 @@ def main():
         env = dict(os.environ)
         env["OG_TEST_CONNECTION"] = (
             f"Host=127.0.0.1;Port={port};Database=straycat_og_tests;Username=auth_tests;Password={password}")
-        command = ["dotnet", "test", "StrayCat.SocialImages.Tests/StrayCat.SocialImages.Tests.csproj",
+        project = arguments.project.strip("/")
+        command = ["dotnet", "test", f"{project}/{project}.csproj",
                    "--disable-build-servers", "--verbosity", "minimal"]
         if arguments.no_restore:
             command.append("--no-restore")

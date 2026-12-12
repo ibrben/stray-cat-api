@@ -17,6 +17,7 @@ namespace StrayCat.API.Middleware
         {
             var remoteIp = context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
             var method = context.Request.Method;
+            // Path only: query strings are intentionally never logged (OAuth codes/state live there).
             var path = context.Request.Path;
             var host = context.Request.Host.Value;
 

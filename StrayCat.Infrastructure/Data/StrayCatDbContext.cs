@@ -47,6 +47,7 @@ namespace StrayCat.Infrastructure.Data
         public DbSet<Blog> Blogs { get; set; }
         public DbSet<BlogImage> BlogImages { get; set; }
         public DbSet<BlogWritingInvitation> BlogWritingInvitations { get; set; }
+        public DbSet<OAuthTransaction> OAuthTransactions { get; set; }
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -252,6 +253,22 @@ namespace StrayCat.Infrastructure.Data
                       .WithMany(t => t.BlogWritingInvitations)
                       .HasForeignKey(bwi => bwi.TripId)
                       .OnDelete(DeleteBehavior.SetNull);
+            });
+
+            modelBuilder.Entity<OAuthTransaction>(entity =>
+            {
+                entity.ToTable("oauth_transactions");
+                entity.HasKey(e => e.Id);
+                entity.Property(e => e.Provider).IsRequired().HasMaxLength(20);
+                entity.Property(e => e.ProviderStateHash).IsRequired().HasMaxLength(64);
+                entity.Property(e => e.ProviderCodeVerifier).IsRequired().HasMaxLength(128);
+                entity.Property(e => e.NonceHash).IsRequired().HasMaxLength(64);
+                entity.Property(e => e.FrontendState).IsRequired().HasMaxLength(128);
+                entity.Property(e => e.HandoffChallenge).IsRequired().HasMaxLength(43);
+                entity.Property(e => e.HandoffCodeHash).HasMaxLength(64);
+                entity.HasIndex(e => e.ProviderStateHash).IsUnique();
+                entity.HasIndex(e => e.HandoffCodeHash).IsUnique();
+                entity.HasIndex(e => e.ExpiresAt);
             });
         }
     }

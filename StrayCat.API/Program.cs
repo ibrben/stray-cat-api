@@ -14,6 +14,7 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Http;
 using Microsoft.OpenApi;
+using StrayCat.API;
 using StrayCat.API.Middleware;
 using StrayCat.API.Workers;
 using StrayCat.Application.DTOs;
@@ -109,6 +110,11 @@ builder.Services.AddScoped<IAuthService, AuthService>();
 
 // Register UrlService
 builder.Services.AddScoped<IUrlService, UrlService>();
+
+// Google OAuth: provider client + shared (database-backed) transaction/handoff store
+builder.Services.AddScoped<IGoogleOAuthClient, GoogleOAuthClient>();
+builder.Services.AddScoped<IOAuthTransactionService, OAuthTransactionService>();
+builder.Services.AddAuthRateLimiting();
 
 // TripImage Service
 builder.Services.AddScoped<ITripImageService, TripImageService>();
@@ -209,12 +215,17 @@ app.UseHttpsRedirection();
 // Use Request Logging Middleware
 app.UseMiddleware<RequestLoggingMiddleware>();
 
+// Auth responses must never be cached
+app.UseMiddleware<AuthNoStoreMiddleware>();
+
 // Use CORS
 app.UseCors("AllowSpecificOrigins");
 
 // Use Authentication
 app.UseAuthentication();
 app.UseAuthorization();
+
+app.UseRateLimiter();
 
 
 // Seed data
