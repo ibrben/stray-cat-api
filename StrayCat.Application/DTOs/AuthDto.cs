@@ -30,10 +30,23 @@ namespace StrayCat.Application.DTOs
     }
 
     // Google Authentication DTOs
-    public class GoogleAuthRequestDto
+
+    /// <summary>Body of POST /auth/google/exchange. Carries the application handoff code, never a Google code.</summary>
+    public class GoogleExchangeRequestDto
     {
         public string Code { get; set; } = string.Empty;
+        public string State { get; set; } = string.Empty;
+        public string Verifier { get; set; } = string.Empty;
     }
+
+    public enum GoogleSignInStatus
+    {
+        Success,
+        AccountInactive,
+        Failed
+    }
+
+    public record GoogleSignInResult(GoogleSignInStatus Status, int? UserId = null);
 
     public class GoogleTokenResponseDto
     {
