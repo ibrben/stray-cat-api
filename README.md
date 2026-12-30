@@ -4,6 +4,8 @@ Stored blog OG images: [configuration, migration, backfill and tests](docs/blog-
 
 Trip scheduling: [fixed dates, customer-selected dates and frontend API contract](docs/trip-scheduling.md).
 
+Promotions: [checkout, trip payment settings, organizer management and frontend handoff](docs/promotions-frontend-handoff.md).
+
 A .NET 10.0 Web API for managing trips, bookings, and user authentication with Google OAuth integration.
 
 ## Features

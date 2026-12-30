@@ -343,6 +343,7 @@ public class BookingExpirationTests
             await f.Db.Database.ExecuteSqlRawAsync(f.Db.Database.GenerateCreateScript());
             f.Owner = new() { Name = "Owner", Email = Guid.NewGuid() + "@example.test", AcceptCash = true, IsActive = true };
             f.Trip = new() { Title = "Expiration test", Organizer = f.Owner, MaxGuests = 2, Price = 100, ScheduleMode = TripScheduleMode.ChooseDate };
+            foreach (var code in CheckoutPaymentMethods.Online) f.Trip.PaymentMethods.Add(new() { PaymentMethodCode = code });
             f.FirstDate = new() { Trip = f.Trip, IsActive = true, StartDate = DateTime.UtcNow.AddDays(30), EndDate = DateTime.UtcNow.AddDays(31) };
             f.SecondDate = new() { Trip = f.Trip, IsActive = true, StartDate = DateTime.UtcNow.AddDays(40), EndDate = DateTime.UtcNow.AddDays(41) };
             f.Db.TripDates.AddRange(f.FirstDate, f.SecondDate); await f.Db.SaveChangesAsync(); f.Db.ChangeTracker.Clear();
@@ -370,6 +371,9 @@ public class BookingExpirationTests
     }
     private sealed class Payment : IPaymentService
     {
+        public Task<string> CreateCheckoutAsync(string name, int id, string reference, decimal amount, decimal price, int quantity,
+            string image, DateTime? deadline, IReadOnlyCollection<string> methods, CancellationToken ct = default)
+            => CreatePaymentUrlWithDeadlineAsync(name, id, reference, amount, price, quantity, image, deadline);
         public PaymentVerification State = PaymentVerification.Unpaid;
         public bool Outage;
         public DateTime? Deadline;

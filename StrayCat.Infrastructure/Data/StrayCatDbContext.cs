@@ -48,10 +48,16 @@ namespace StrayCat.Infrastructure.Data
         public DbSet<BlogImage> BlogImages { get; set; }
         public DbSet<BlogWritingInvitation> BlogWritingInvitations { get; set; }
         public DbSet<OAuthTransaction> OAuthTransactions { get; set; }
+        public DbSet<Promotion> Promotions { get; set; }
+        public DbSet<PaymentMethodDefinition> PaymentMethods { get; set; }
+        public DbSet<TripPromotion> TripPromotions { get; set; }
+        public DbSet<TripPaymentMethod> TripPaymentMethods { get; set; }
+        public DbSet<PromotionPaymentMethod> PromotionPaymentMethods { get; set; }
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
             base.OnModelCreating(modelBuilder);
+            PromotionModelConfiguration.Configure(modelBuilder);
 
             modelBuilder.Entity<Trip>(entity =>
             {
@@ -149,7 +155,7 @@ namespace StrayCat.Infrastructure.Data
                 entity.HasOne(b => b.Trip)
                       .WithMany(t => t.Bookings)
                       .HasForeignKey(b => b.TripId)
-                      .OnDelete(DeleteBehavior.Cascade);
+                      .OnDelete(DeleteBehavior.Restrict);
             });
             
             modelBuilder.Entity<TripImage>(entity =>

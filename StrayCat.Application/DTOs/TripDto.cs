@@ -8,6 +8,9 @@ namespace StrayCat.Application.DTOs
     {
         [JsonPropertyName("tripId")]
         public int TripId { get; set; }
+        // Null on update preserves the allowlist; omitted on create defaults to all supported online methods.
+        [JsonPropertyName("paymentMethodCodes")]
+        public List<string>? PaymentMethodCodes { get; set; }
         
         [JsonPropertyName("title")]
         public string Title { get; set; } = string.Empty;

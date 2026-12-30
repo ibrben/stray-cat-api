@@ -84,6 +84,8 @@ namespace StrayCat.API.Controllers
             {
                 return BadRequest(ex.Message);
             }
+            catch (HttpRequestException) { return StatusCode(503, new { message = "Payment checkout is temporarily unavailable. Please retry." }); }
+            catch (TaskCanceledException) { return StatusCode(503); }
         }
 
         [HttpPost("{id}/confirm-cash")]

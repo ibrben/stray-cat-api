@@ -282,6 +282,9 @@ public class TripScheduleTests
     }
     private sealed class Payment : IPaymentService
     {
+        public Task<string> CreateCheckoutAsync(string name, int id, string reference, decimal amount, decimal price, int quantity,
+            string image, DateTime? deadline, IReadOnlyCollection<string> methods, CancellationToken ct = default)
+            => CreatePaymentUrl(name, id, reference, amount, price, quantity, image);
         public int Calls, Verifications;
         public bool Verified;
         public Task<bool> VerifyPaymentAsync(string id, string reference, decimal amount, string url) { Verifications++; Assert.Equal(100, amount); return Task.FromResult(Verified); }
