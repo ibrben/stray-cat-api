@@ -10,9 +10,28 @@ using StrayCat.Application.DTOs;
 using StrayCat.Application.Interfaces;
 using StrayCat.Application.Services;
 using Xunit;
+using StrayCat.Domain.Enums;
 
 public class BeamPaymentTests
 {
+    [Fact]
+    public async Task Promotion_checkout_is_bank_only_and_discounted_line_reconciles_exactly()
+    {
+        var handler = new Handler("{\"url\":\"" + Checkout + "\"}");
+        var service = new BeamPaymentService(Config(), new HttpClient(handler));
+        await service.CreateCheckoutAsync("Trip1", 1, "ABC1234", 284.71m, 100, 3, "", null, [CheckoutPaymentMethods.MobileBanking]);
+        using var body = JsonDocument.Parse(handler.Body!);
+        var methods = body.RootElement.GetProperty("linkSettings");
+        Assert.True(methods.GetProperty("mobileBanking").GetProperty("isEnabled").GetBoolean());
+        foreach (var code in new[] { "card", "qrPromptPay", "eWallets", "cardInstallments", "buyNowPayLater" })
+            Assert.False(methods.GetProperty(code).GetProperty("isEnabled").GetBoolean());
+        var order = body.RootElement.GetProperty("order");
+        var total = order.GetProperty("orderItems").EnumerateArray().Sum(i => i.GetProperty("price").GetInt64() * i.GetProperty("quantity").GetInt32());
+        Assert.Equal(28471, total);
+        Assert.Equal(total, order.GetProperty("netAmount").GetInt64());
+        await Assert.ThrowsAsync<ArgumentException>(() => service.CreateCheckoutAsync("Trip", 1, "ABC1234", 100, 100, 1, "", null, [CheckoutPaymentMethods.Card]));
+        await Assert.ThrowsAsync<ArgumentException>(() => service.CreateCheckoutAsync("Trip", 1, "ABC1234", 100, 100, 1, "", null, [CheckoutPaymentMethods.Cash]));
+    }
     private static IConfiguration Config(string frontend = "https://homestray.example/", string? secret = null) => new ConfigurationBuilder()
         .AddInMemoryCollection(new Dictionary<string, string?> {
             ["Frontend:Url"] = frontend, ["Payment:Url"] = "https://playground.api.beamcheckout.com/",

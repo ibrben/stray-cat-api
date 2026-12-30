@@ -87,6 +87,8 @@ builder.Services.AddDbContext<StrayCatDbContext>(options =>
 
 // Register TripService
 builder.Services.AddScoped<ITripService, TripService>();
+builder.Services.AddScoped<CheckoutPricingService>();
+builder.Services.AddScoped<PromotionService>();
 
 // Register HighlightService
 builder.Services.AddScoped<IHighlightService, HighlightService>();

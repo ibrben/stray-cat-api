@@ -53,6 +53,7 @@ namespace StrayCat.API.Controllers
                 return CreatedAtAction(nameof(GetTrip), new { id = createdTrip.TripId }, createdTrip);
             }
             catch (InvalidOperationException ex) { return BadRequest(ex.Message); }
+            catch (ArgumentException ex) { return BadRequest(new { message = ex.Message }); }
         }
 
         // PUT: api/trips/{id}
@@ -78,6 +79,7 @@ namespace StrayCat.API.Controllers
             {
                 return BadRequest(ex.Message);
             }
+            catch (ArgumentException ex) { return BadRequest(new { message = ex.Message }); }
         }
 
         // DELETE: api/trips/{id}
@@ -92,10 +94,12 @@ namespace StrayCat.API.Controllers
 
             var userId = int.Parse(userIdClaim.Value);
             
-            var result = await _tripService.DeleteTripAsync(id, userId);
-            if (!result)
-                return NotFound();
-            return NoContent();
+            try
+            {
+                var result = await _tripService.DeleteTripAsync(id, userId);
+                return result ? NoContent() : NotFound();
+            }
+            catch (InvalidOperationException ex) { return Conflict(new { message = ex.Message }); }
         }
 
         // POST: api/trips/publish

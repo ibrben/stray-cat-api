@@ -21,6 +21,7 @@ public class BookingService : IBookingService
 
         private readonly TimeProvider _time;
         private readonly BookingPaymentSettings _paymentSettings;
+        private readonly CheckoutPricingService _pricing;
 
         public BookingService(StrayCatDbContext context, IReferenceCodeGenerator referenceCodeGenerator, IConfiguration configuration, IPaymentService paymentService, ILineMessagingService lineMessagingService, TimeProvider? timeProvider = null, IOptions<BookingPaymentSettings>? paymentSettings = null)
         {
@@ -31,6 +32,7 @@ public class BookingService : IBookingService
             _lineMessagingService = lineMessagingService;
             _time = timeProvider ?? TimeProvider.System;
             _paymentSettings = paymentSettings?.Value ?? configuration.GetSection(BookingPaymentSettings.SectionName).Get<BookingPaymentSettings>() ?? new();
+            _pricing = new CheckoutPricingService(context, configuration, _time);
         }
 
         public async Task<IEnumerable<BookingDto>> GetAllBookingsAsync()
@@ -67,15 +69,34 @@ public class BookingService : IBookingService
             // Serialize capacity checks and contributor schedule edits for this trip.
             await using var transaction = await _context.Database.BeginTransactionAsync();
             await _context.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM trips WHERE \"Id\" = {createBookingDto.TripId} FOR UPDATE");
-            var trip = await _context.Trips.Include(t => t.Bookings).Include(t => t.TripDates)
+            var trip = await _context.Trips.AsNoTracking().AsSplitQuery().Include(t => t.Bookings).Include(t => t.TripDates)
+                .Include(t => t.PaymentMethods).Include(t => t.Organizer)
                 .FirstOrDefaultAsync(t => t.Id == createBookingDto.TripId);
             if (trip == null) throw new ArgumentException("Trip not found");
-            var date = SelectDate(trip, createBookingDto.TripDateId);
+            var date = SelectDate(trip, createBookingDto.TripDateId, _time.GetUtcNow().UtcDateTime);
             EnsureCapacity(trip, date, createBookingDto.GuestCount);
 
             // Checkout charges are calculated from the catalog, never the browser's total.
-            var payable = trip.Price * createBookingDto.GuestCount;
-            if (payable <= 0 || createBookingDto.ServiceFee != 0 || decimal.Round(createBookingDto.TotalPrice, 2, MidpointRounding.AwayFromZero) != payable)
+            Promotion? promotion = null;
+            if (createBookingDto.PromotionId.HasValue)
+            {
+                if (createBookingDto.CheckoutPaymentMethodCode == null)
+                    throw new ArgumentException("Choose a payment method when applying a promotion.");
+                if (!createBookingDto.ExpectedGrandTotal.HasValue)
+                    throw new ArgumentException("expectedGrandTotal from the current quote is required when applying a promotion.");
+                var promotionId = createBookingDto.PromotionId.Value;
+                await _context.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM promotions WHERE \"Id\" = {promotionId} FOR SHARE");
+                promotion = await _context.Promotions.AsNoTracking().Include(p => p.PaymentMethods).Include(p => p.Trips)
+                    .SingleOrDefaultAsync(p => p.Id == promotionId) ?? throw new ArgumentException("Promotion not found.");
+            }
+            var quote = _pricing.Calculate(trip, promotion, new()
+            {
+                TripId = trip.Id, TripDateId = date.Id, GuestCount = createBookingDto.GuestCount,
+                PromotionId = createBookingDto.PromotionId, CheckoutPaymentMethodCode = createBookingDto.CheckoutPaymentMethodCode
+            });
+            var payable = quote.GrandTotal;
+            if (createBookingDto.ServiceFee != 0 || decimal.Round(createBookingDto.TotalPrice, 2, MidpointRounding.AwayFromZero) != quote.TotalPrice ||
+                (createBookingDto.ExpectedGrandTotal.HasValue && createBookingDto.ExpectedGrandTotal != payable))
                 throw new ArgumentException("The price changed. Refresh the experience before paying.");
 
             // Generate unique reference code
@@ -87,8 +108,14 @@ public class BookingService : IBookingService
 
             var now = _time.GetUtcNow().UtcDateTime;
             var paymentDueAt = now.Add(_paymentSettings.PaymentWindow);
-            var paymentUrl = await _paymentService.CreatePaymentUrlWithDeadlineAsync(trip.Title, trip.Id, referenceCode, payable, trip.Price, createBookingDto.GuestCount, trip.ImageUrl,
-                _paymentSettings.ExpirationEnabled ? paymentDueAt : null);
+            var isCash = createBookingDto.CheckoutPaymentMethodCode == CheckoutPaymentMethods.Cash;
+            var onlineMethods = createBookingDto.CheckoutPaymentMethodCode != null
+                ? new List<string> { createBookingDto.CheckoutPaymentMethodCode }
+                : quote.AvailablePaymentMethodCodes.Where(m => m != CheckoutPaymentMethods.Cash).ToList();
+            if (!isCash && onlineMethods.Count == 0) throw new ArgumentException("Select Cash for this checkout.");
+            var paymentUrl = isCash ? string.Empty : await _paymentService.CreateCheckoutAsync(trip.Title, trip.Id, referenceCode,
+                payable, trip.Price, createBookingDto.GuestCount, trip.ImageUrl,
+                _paymentSettings.ExpirationEnabled ? paymentDueAt : null, onlineMethods);
 
             var booking = new Booking
             {
@@ -102,14 +129,19 @@ public class BookingService : IBookingService
                 CustomerEmail = createBookingDto.CustomerEmail,
                 GuestCount = createBookingDto.GuestCount,
                 Notes = createBookingDto.Notes,
-                TotalPrice = payable,
+                TotalPrice = quote.TotalPrice,
+                PromotionId = promotion?.Id, PromotionName = promotion?.Name,
+                PromotionDiscountType = promotion?.DiscountType, PromotionDiscountValue = promotion?.DiscountValue,
+                PromotionMinimumSubtotal = promotion?.MinimumSubtotal, PromotionMaximumDiscountAmount = promotion?.MaximumDiscountAmount,
+                DiscountAmount = quote.DiscountAmount, UnitPrice = quote.UnitPrice, CurrencyCode = quote.CurrencyCode,
+                CheckoutPaymentMethodCode = createBookingDto.CheckoutPaymentMethodCode,
                 ServiceFee = 0,
                 GrandTotal = payable,
                 Status = BookingStatus.WaitingForPayment,
                 CreatedAt = now,
                 UpdatedAt = now,
                 PaymentDueAt = paymentDueAt,
-                PaymentIntentClientSecret = paymentUrl,
+                PaymentIntentClientSecret = isCash ? null : paymentUrl,
                 IdCard = createBookingDto.customerIDCard
             };
 
@@ -152,7 +184,7 @@ public class BookingService : IBookingService
             existingBooking.Notes = bookingDto.Notes;
             existingBooking.TotalPrice = bookingDto.TotalPrice;
             existingBooking.ServiceFee = bookingDto.ServiceFee;
-            existingBooking.GrandTotal = bookingDto.TotalPrice + bookingDto.ServiceFee;
+            existingBooking.GrandTotal = existingBooking.TotalPrice - existingBooking.DiscountAmount + existingBooking.ServiceFee;
             if (bookingDto.Status == BookingStatus.Cancelled && existingBooking.Status != BookingStatus.Cancelled)
             {
                 existingBooking.CancelledAt = _time.GetUtcNow().UtcDateTime;
@@ -173,7 +205,7 @@ public class BookingService : IBookingService
                 return false;
 
             // A paid booking retains its audit even if it has subsequently been cancelled.
-            return await _context.Bookings.Where(b => b.Id == id && b.Status != BookingStatus.Confirmed &&
+            return await _context.Bookings.Where(b => b.Id == id && b.PromotionId == null && b.Status != BookingStatus.Confirmed &&
                 b.PaymentMethod == null && b.PaymentConfirmationId == null && b.CashConfirmedAt == null &&
                 b.CashConfirmedByUserId == null && !b.PaymentReviewRequired && b.AdditionalPaymentConfirmationId == null &&
                 b.CancelledAt == null && b.CancellationReason == null && b.LatePaymentConfirmationId == null)
@@ -202,6 +234,8 @@ public class BookingService : IBookingService
             await _context.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM trips WHERE \"Id\" = {tripId.Value} FOR UPDATE");
             var booking = await _context.Bookings.AsNoTracking().Include(b => b.Trip).SingleOrDefaultAsync(b => b.Id == id);
             if (booking == null) return null;
+            if (booking.PromotionId.HasValue && booking.CheckoutPaymentMethodCode != CheckoutPaymentMethods.Cash)
+                throw new InvalidOperationException("This promotion requires its selected online payment method and cannot be confirmed as cash.");
             var admins = _configuration.GetSection("AdminSettings:AdminEmails").Get<List<string>>() ?? new();
             if (booking.Trip.OrganizerId != actorId && !admins.Contains(actor.Email, StringComparer.OrdinalIgnoreCase))
                 throw new UnauthorizedAccessException("This booking belongs to another contributor.");
@@ -213,7 +247,7 @@ public class BookingService : IBookingService
             var now = _time.GetUtcNow().UtcDateTime;
             if (_paymentSettings.ExpirationEnabled && booking.PaymentDueAt <= now)
             {
-                var state = linkId == null ? PaymentVerification.Unknown : await _paymentService.GetPaymentStateAsync(linkId, booking.ReferenceCode, booking.GrandTotal, booking.PaymentIntentClientSecret!);
+                var state = IsCashOnly(booking) ? PaymentVerification.Unpaid : linkId == null ? PaymentVerification.Unknown : await _paymentService.GetPaymentStateAsync(linkId, booking.ReferenceCode, booking.GrandTotal, booking.PaymentIntentClientSecret!);
                 if (state == PaymentVerification.Paid)
                 {
                     await ApplyVerifiedPaymentAsync(booking, linkId!, CancellationToken.None);
@@ -324,7 +358,7 @@ public class BookingService : IBookingService
                 booking.CashConfirmedByUserId != null || booking.PaymentReviewRequired || booking.AdditionalPaymentConfirmationId != null ||
                 booking.LatePaymentConfirmationId != null) return BookingExpirationOutcome.Skipped;
             var linkId = BeamPaymentService.PaymentLinkId(booking.PaymentIntentClientSecret);
-            var state = linkId == null ? PaymentVerification.Unknown : await _paymentService.GetPaymentStateAsync(
+            var state = IsCashOnly(booking) ? PaymentVerification.Unpaid : linkId == null ? PaymentVerification.Unknown : await _paymentService.GetPaymentStateAsync(
                 linkId, booking.ReferenceCode, booking.GrandTotal, booking.PaymentIntentClientSecret!, cancellationToken);
             if (state == PaymentVerification.Unknown) return BookingExpirationOutcome.Deferred;
             if (state == PaymentVerification.Paid)
@@ -390,19 +424,21 @@ public class BookingService : IBookingService
             return bookings.Select(MapToBookingDto);
         }
 
-        private static TripDate SelectDate(Trip trip, int? tripDateId)
+        private static bool IsCashOnly(Booking booking) => booking.CheckoutPaymentMethodCode == CheckoutPaymentMethods.Cash && booking.PaymentIntentClientSecret == null;
+
+        internal static TripDate SelectDate(Trip trip, int? tripDateId, DateTime? now = null)
         {
             if (trip.ScheduleMode == TripScheduleMode.ChooseDate && !tripDateId.HasValue)
                 throw new ArgumentException("tripDateId is required for ChooseDate events.");
             var date = tripDateId.HasValue ? trip.TripDates.SingleOrDefault(d => d.Id == tripDateId)
                 : trip.TripDates.Count == 1 ? trip.TripDates.Single() : null;
             if (date == null) throw new ArgumentException("Select a date belonging to this trip.");
-            if (!date.IsActive || date.StartDate <= DateTime.UtcNow)
+            if (!date.IsActive || date.StartDate <= (now ?? DateTime.UtcNow))
                 throw new ArgumentException("The selected date is no longer available.");
             return date;
         }
 
-        private static void EnsureCapacity(Trip trip, TripDate? date, int guests, int? excludingBookingId = null)
+        internal static void EnsureCapacity(Trip trip, TripDate? date, int guests, int? excludingBookingId = null)
         {
             // Legacy unassigned bookings conservatively consume capacity on all selectable dates.
             var used = trip.Bookings.Where(b => b.Id != excludingBookingId && b.Status != BookingStatus.Cancelled &&
@@ -430,6 +466,11 @@ public class BookingService : IBookingService
                 TotalPrice = booking.TotalPrice,
                 ServiceFee = booking.ServiceFee,
                 GrandTotal = booking.GrandTotal,
+                PromotionId = booking.PromotionId, PromotionName = booking.PromotionName,
+                PromotionDiscountType = booking.PromotionDiscountType, PromotionDiscountValue = booking.PromotionDiscountValue,
+                PromotionMinimumSubtotal = booking.PromotionMinimumSubtotal, PromotionMaximumDiscountAmount = booking.PromotionMaximumDiscountAmount,
+                DiscountAmount = booking.DiscountAmount, UnitPrice = booking.UnitPrice, CurrencyCode = booking.CurrencyCode,
+                CheckoutPaymentMethodCode = booking.CheckoutPaymentMethodCode,
                 Status = booking.Status,
                 PaymentDueAt = booking.PaymentDueAt,
                 CancelledAt = booking.CancelledAt,
