@@ -4,6 +4,10 @@ namespace StrayCat.Application.Interfaces;
 
 public interface IPaymentService
 {
+    // Adapters must explicitly support method restrictions; never silently fall back to unrestricted checkout.
+    Task<string> CreateCheckoutAsync(string productName, int productId, string referenceCode, decimal amount,
+        decimal unitPrice, int quantity, string imageUrl, DateTime? deadline, IReadOnlyCollection<string> paymentMethods,
+        CancellationToken cancellationToken = default) => throw new NotSupportedException("This provider does not support restricted checkout.");
     Task<string> CreatePaymentIntentAsync(decimal amount, string currency = "thb");
     Task<bool> ConfirmPaymentAsync(string confirmationId, int bookingId, string referenceCode);
     // Providers must explicitly implement complete booking verification; fail closed otherwise.

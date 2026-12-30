@@ -29,6 +29,7 @@ namespace StrayCat.Domain.Entities
         public ICollection<TripDate> TripDates { get; set; } = new List<TripDate>();
         public ICollection<TripTag> TripTags { get; set; } = new List<TripTag>();
         public ICollection<Booking> Bookings { get; set; } = new List<Booking>();
+        public ICollection<TripPaymentMethod> PaymentMethods { get; set; } = new List<TripPaymentMethod>();
         public ICollection<TripImage> TripImages { get; set; } = new List<TripImage>();
         public ICollection<Highlight> Highlights { get; set; } = new List<Highlight>();
         public ICollection<Blog> Blogs { get; set; } = new List<Blog>();

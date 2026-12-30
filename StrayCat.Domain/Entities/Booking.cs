@@ -46,6 +46,16 @@ namespace StrayCat.Domain.Entities
         
         [Range(0, double.MaxValue, ErrorMessage = "Grand total cannot be negative")]
         public decimal GrandTotal { get; set; }
+        public int? PromotionId { get; set; }
+        public string? PromotionName { get; set; }
+        public string? PromotionDiscountType { get; set; }
+        public decimal? PromotionDiscountValue { get; set; }
+        public decimal? PromotionMinimumSubtotal { get; set; }
+        public decimal? PromotionMaximumDiscountAmount { get; set; }
+        public decimal DiscountAmount { get; set; }
+        public decimal? UnitPrice { get; set; }
+        public string? CurrencyCode { get; set; }
+        public string? CheckoutPaymentMethodCode { get; set; }
         
         [Required]
         [StringLength(50)]

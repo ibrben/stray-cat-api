@@ -4,6 +4,7 @@ using Microsoft.Extensions.Configuration;
 using System.Text;
 using System.Text.Json;
 using StrayCat.Application.Settings;
+using StrayCat.Domain.Enums;
 
 namespace StrayCat.Application.Services;
 public class BeamPaymentService : IPaymentService
@@ -103,10 +104,32 @@ public class BeamPaymentService : IPaymentService
         => CreatePaymentUrlWithDeadlineAsync(productName, productId, refCode, amount, unitPrice, quantity, imgUrl,
             DateTime.UtcNow.Add(_configuration.GetSection(BookingPaymentSettings.SectionName).Get<BookingPaymentSettings>()?.PaymentWindow ?? TimeSpan.FromDays(1)));
 
-    public async Task<string> CreatePaymentUrlWithDeadlineAsync(string productName, int productId, string refCode, decimal amount, decimal unitPrice, int quantity, string imgUrl, DateTime? paymentDueAt)
+    public Task<string> CreatePaymentUrlWithDeadlineAsync(string productName, int productId, string refCode, decimal amount, decimal unitPrice, int quantity, string imgUrl, DateTime? paymentDueAt)
+    {
+        var settings = Settings().AllowedMethods;
+        var methods = new List<string>();
+        if (settings.Card) methods.Add(CheckoutPaymentMethods.Card);
+        if (settings.QrPromptPay) methods.Add(CheckoutPaymentMethods.QrPromptPay);
+        if (settings.MobileBanking) methods.Add(CheckoutPaymentMethods.MobileBanking);
+        if (settings.EWallets) methods.Add(CheckoutPaymentMethods.EWallets);
+        return CreateCheckoutAsync(productName, productId, refCode, amount, unitPrice, quantity, imgUrl, paymentDueAt, methods);
+    }
+
+    public async Task<string> CreateCheckoutAsync(string productName, int productId, string refCode, decimal amount,
+        decimal unitPrice, int quantity, string imgUrl, DateTime? paymentDueAt, IReadOnlyCollection<string> paymentMethods,
+        CancellationToken cancellationToken = default)
     {
         var redirectUrl = BuildReturnUrl(_configuration["Frontend:Url"] ?? _configuration["FRONTEND_URL"], refCode);
         var paymentSettings = Settings();
+        var methods = CheckoutPricingService.ValidateMethods(paymentMethods);
+        if (methods.Any(m => !CheckoutPaymentMethods.Online.Contains(m)) ||
+            (methods.Contains(CheckoutPaymentMethods.Card) && !paymentSettings.AllowedMethods.Card) ||
+            (methods.Contains(CheckoutPaymentMethods.QrPromptPay) && !paymentSettings.AllowedMethods.QrPromptPay) ||
+            (methods.Contains(CheckoutPaymentMethods.MobileBanking) && !paymentSettings.AllowedMethods.MobileBanking) ||
+            (methods.Contains(CheckoutPaymentMethods.EWallets) && !paymentSettings.AllowedMethods.EWallets))
+            throw new ArgumentException("The selected online payment method is unavailable.");
+        if (quantity <= 0 || unitPrice <= 0) throw new ArgumentException("Invalid checkout quantity or unit price.");
+        var discounted = amount != unitPrice * quantity;
 
         var request = new BeamCheckoutDto
         {
@@ -117,7 +140,7 @@ public class BeamPaymentService : IPaymentService
             LinkSettings = new LinkSettingsDto
             {
                 BuyNowPayLater = new PaymentMethodDto { IsEnabled = false },
-                Card = new PaymentMethodDto { IsEnabled = paymentSettings.AllowedMethods.Card },
+                Card = new PaymentMethodDto { IsEnabled = methods.Contains(CheckoutPaymentMethods.Card) },
                 CardInstallments = new CardInstallmentsDto
                 {
                     IsEnabled = false,
@@ -126,9 +149,9 @@ public class BeamPaymentService : IPaymentService
                     Installments6m = new InstallmentOptionDto { IsEnabled = false },
                     Installments10m = new InstallmentOptionDto { IsEnabled = false }
                 },
-                EWallets = new PaymentMethodDto { IsEnabled = paymentSettings.AllowedMethods.EWallets },
-                MobileBanking = new PaymentMethodDto { IsEnabled = paymentSettings.AllowedMethods.MobileBanking },
-                QrPromptPay = new PaymentMethodDto { IsEnabled = paymentSettings.AllowedMethods.QrPromptPay }
+                EWallets = new PaymentMethodDto { IsEnabled = methods.Contains(CheckoutPaymentMethods.EWallets) },
+                MobileBanking = new PaymentMethodDto { IsEnabled = methods.Contains(CheckoutPaymentMethods.MobileBanking) },
+                QrPromptPay = new PaymentMethodDto { IsEnabled = methods.Contains(CheckoutPaymentMethods.QrPromptPay) }
             },
             Order = new OrderDto
             {
@@ -140,12 +163,12 @@ public class BeamPaymentService : IPaymentService
                 {
                     new OrderItemDto
                     {
-                        Description = productName,
+                        Description = discounted ? $"{productName}: booking for {quantity} guest(s), promotion applied" : productName,
                         ImageUrl = imgUrl,
                         ItemName = productName,
-                        Price = ToSatang(unitPrice),
+                        Price = ToSatang(discounted ? amount : unitPrice),
                         ProductId = refCode,
-                        Quantity = quantity,
+                        Quantity = discounted ? 1 : quantity,
                         Sku = refCode
                     }
                 },
@@ -160,7 +183,7 @@ public class BeamPaymentService : IPaymentService
         requestMessage.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Basic", credential);
         requestMessage.Content = new StringContent(JsonSerializer.Serialize(request, new JsonSerializerOptions(JsonSerializerDefaults.Web)), Encoding.UTF8, "application/json");
         
-        using var result = await _httpClient.SendAsync(requestMessage);
+        using var result = await _httpClient.SendAsync(requestMessage, cancellationToken);
         
         if (!result.IsSuccessStatusCode)
         {

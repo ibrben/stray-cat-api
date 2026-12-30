@@ -26,6 +26,7 @@ namespace StrayCat.Application.Services
                 .Include(t => t.TripImages)
                 .Include(t => t.Highlights)
                 .Include(t => t.Organizer)
+                .Include(t => t.PaymentMethods)
                 .Where(t => t.TripDates.Any(td => td.IsActive && td.StartDate > DateTime.UtcNow))
                 .ToListAsync();
 
@@ -41,6 +42,7 @@ namespace StrayCat.Application.Services
                 .Include(t => t.TripImages)
                 .Include(t => t.Highlights)
                 .Include(t => t.Organizer)
+                .Include(t => t.PaymentMethods)
                 .FirstOrDefaultAsync(t => t.Id == id);
 
             return trip != null ? MapToTripDto(trip) : null;
@@ -72,6 +74,8 @@ namespace StrayCat.Application.Services
 
             foreach (var date in dates ?? [])
                 trip.TripDates.Add(NewDate(date));
+            foreach (var code in CheckoutPricingService.ValidateMethods(tripDto.PaymentMethodCodes ?? CheckoutPaymentMethods.Online.ToList()))
+                trip.PaymentMethods.Add(new() { PaymentMethodCode = code });
             _context.Trips.Add(trip);
 
             // Add Highlights if provided
@@ -99,6 +103,7 @@ namespace StrayCat.Application.Services
                 .Include(t => t.TripTags)
                 .Include(t => t.Highlights)
                 .Include(t => t.Bookings)
+                .Include(t => t.PaymentMethods)
                 .FirstOrDefaultAsync(t => t.Id == id);
             
             if (existingTrip == null)
@@ -130,6 +135,8 @@ namespace StrayCat.Application.Services
             if (tripDto.MaxGuests < peakGuests)
                 throw new InvalidOperationException("Capacity cannot be smaller than existing booked guests.");
             existingTrip.Title = tripDto.Title;
+            if (tripDto.PaymentMethodCodes != null)
+                PromotionService.ReplaceTripMethods(_context, existingTrip, CheckoutPricingService.ValidateMethods(tripDto.PaymentMethodCodes));
             existingTrip.Description = tripDto.Description;
             existingTrip.Location = tripDto.Location;
             existingTrip.Category = tripDto.Category;
@@ -175,16 +182,24 @@ namespace StrayCat.Application.Services
 
         public async Task<bool> DeleteTripAsync(int id, int userId)
         {
+            await using var transaction = await _context.Database.BeginTransactionAsync();
+            await _context.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM trips WHERE \"Id\" = {id} FOR UPDATE");
             var trip = await _context.Trips.FindAsync(id);
             if (trip == null)
                 return false;
             
             // Check if user owns this trip
-            if (trip.Organizer.Id != userId)
+            if (trip.OrganizerId != userId)
                 return false;
+
+            if (await _context.Bookings.AnyAsync(b => b.TripId == id))
+                throw new InvalidOperationException("Trips with booking history cannot be deleted. Unpublish the trip instead.");
+            _context.TripPromotions.RemoveRange(await _context.TripPromotions.Where(x => x.TripId == id).ToListAsync());
+            _context.TripPaymentMethods.RemoveRange(await _context.TripPaymentMethods.Where(x => x.TripId == id).ToListAsync());
 
             _context.Trips.Remove(trip);
             await _context.SaveChangesAsync();
+            await transaction.CommitAsync();
             return true;
         }
 
@@ -239,6 +254,7 @@ namespace StrayCat.Application.Services
             return new TripDto
             {
                 TripId = trip.Id,
+                PaymentMethodCodes = trip.PaymentMethods.Select(m => m.PaymentMethodCode).Order().ToList(),
                 Title = trip.Title,
                 Description = trip.Description,
                 MaxGuests = trip.MaxGuests,
